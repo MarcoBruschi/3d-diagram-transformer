@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/server/auth';
-import { checkRateLimit, checkPlanRateLimit } from '@/lib/server/ratelimit';
+import { checkRateLimit, checkPlanRateLimit, getClientIp, checkByokRateLimit } from '@/lib/server/ratelimit';
 import { hashContent, getCachedGeminiAnalysis, setCachedGeminiAnalysis } from '@/lib/server/cache';
+import { callGeminiVisionOrText } from '@/lib/server/geminiClient';
+import { extractGeminiApiKey, missingGeminiKeyResponse, GeminiApiKeySchema } from '@/lib/server/geminiAuth';
+import { checkAiSpendingCap } from '@/lib/server/spendingCap';
+import { redactSensitiveString } from '@/lib/server/logger';
 import { z } from 'zod';
 
 const InterpretTextRequestSchema = z.object({
   text: z.string().min(2).max(100_000), // Max ~100KB text
   fileName: z.string().max(255).optional(),
-  userApiKey: z.string().max(255).optional(),
+  userApiKey: GeminiApiKeySchema.optional(),
 });
 
 // Strict response output validation
@@ -104,18 +108,41 @@ function parseGoogleApiError(status: number, errorText: string): { code: string;
   };
 }
 
-    // Golden Rule: Never expose GEMINI_API_KEY to client
-    const apiKey = userApiKey || process.env.GEMINI_API_KEY;
+    // Unified Gemini BYOK Key Extraction: Header X-Gemini-API-Key > Body userApiKey > Server Env
+    const { apiKey, isByok } = extractGeminiApiKey(req, validatedBody);
 
     if (!apiKey) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: 'MISSING_GEMINI_KEY',
-          message: 'Chave da Google Gemini API ausente. A interpretação de arquiteturas em texto livre requer uma chave válida da API do Google.',
-        },
-        { status: 401 }
+      return missingGeminiKeyResponse(
+        'Chave da Google Gemini API ausente. Forneça sua chave própria no cabeçalho X-Gemini-API-Key ou configure a variável GEMINI_API_KEY no servidor.'
       );
+    }
+
+    // SEC-04: Atomic IP rate limit for BYOK requests to prevent proxy flooding
+    const clientIp = getClientIp(req);
+    if (isByok) {
+      const byokRate = await checkByokRateLimit(clientIp, 30, 60);
+      if (!byokRate.success) {
+        return NextResponse.json(
+          { error: 'Limite de requisições de IA por IP excedido para chave BYOK. Aguarde um minuto.' },
+          { status: 429 }
+        );
+      }
+    }
+
+    // Budget Spending Cap check (BYOK users are exempt from SaaS platform caps)
+    if (authUser && !isByok) {
+      const budgetCheck = await checkAiSpendingCap(authUser.organizationId, 2, isByok);
+      if (!budgetCheck.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'AI_BUDGET_EXCEEDED',
+            error: budgetCheck.message,
+            message: budgetCheck.message,
+          },
+          { status: 402 }
+        );
+      }
     }
 
     // 2. Cache Check (Redis SHA-256 text key, 1 hour TTL)
@@ -171,70 +198,18 @@ Rules:
   ]
 }`;
 
-    // Active gemini-2.5-flash model
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-
-    const response = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: systemPrompt },
-              {
-                text: `Analyze this architecture text ${fileName ? `(from file: ${fileName})` : ''} and output the complete architectural graph:\n\n${text}`,
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          response_mime_type: 'application/json',
-        },
-      }),
+    // Execute Gemini analysis through robust client with timeout, retry backoff, and circuit breaker
+    const geminiResult = await callGeminiVisionOrText({
+      apiKey,
+      systemPrompt,
+      userPrompt: `Analyze this architecture text ${fileName ? `(from file: ${fileName})` : ''} and output the complete architectural graph:\n\n${text}`,
+      orgId: authUser?.organizationId,
+      userId: authUser?.userId,
+      timeoutMs: 25000,
+      isByok,
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.warn('Gemini Text Interpretation API error:', response.status, errorText);
-      const errDetails = parseGoogleApiError(response.status, errorText);
-      return NextResponse.json(
-        {
-          success: false,
-          code: errDetails.code,
-          message: errDetails.message,
-          error: errorText,
-        },
-        { status: errDetails.httpStatus }
-      );
-    }
-
-    const data = await response.json();
-    const candidateText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
-    if (!candidateText) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: 'MODEL_ERROR',
-          message: 'A Google Gemini API retornou uma resposta vazia para o texto fornecido.',
-        },
-        { status: 502 }
-      );
-    }
-
-    // Clean JSON if needed
-    const cleanedJsonStr = candidateText
-      .replace(/^```json\s*/i, '')
-      .replace(/```\s*$/i, '')
-      .trim();
-
-    const rawParsed = JSON.parse(cleanedJsonStr);
-    const parsedArchitecture = InterpretTextOutputSchema.parse(rawParsed);
+    const parsedArchitecture = InterpretTextOutputSchema.parse(geminiResult.data);
 
     // 3. Cache the validated analysis in Redis (1 hour TTL)
     await setCachedGeminiAnalysis(textHash, parsedArchitecture, 3600);
@@ -243,6 +218,7 @@ Rules:
       success: true,
       engine: 'gemini-2.5-flash-text',
       data: parsedArchitecture,
+      usage: geminiResult.usage,
     });
   } catch (error: any) {
     if (error instanceof z.ZodError) {
@@ -257,12 +233,12 @@ Rules:
         { status: 400 }
       );
     }
-    console.warn('Error in AI Text Interpretation Route:', error);
+    console.warn('Error in AI Text Interpretation Route:', redactSensitiveString(error?.message || String(error)));
     return NextResponse.json(
       {
         success: false,
         code: 'UNKNOWN_ERROR',
-        message: error.message || 'Erro interno na interpretação de texto arquitetural.',
+        message: redactSensitiveString(error.message) || 'Erro interno na interpretação de texto arquitetural.',
       },
       { status: 500 }
     );

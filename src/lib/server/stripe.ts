@@ -8,6 +8,43 @@ export const stripe = new Stripe(STRIPE_SECRET_KEY, {
   typescript: true,
 });
 
+export const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET;
+
+/**
+ * Strictly verifies Stripe webhook signature using stripe.webhooks.constructEvent.
+ * Fail-closed in production if secret or signature is missing or invalid.
+ */
+export function verifyStripeWebhookEvent(
+  rawBody: string,
+  signature: string | null
+): Stripe.Event {
+  if (!signature) {
+    throw new Error('Missing stripe-signature header');
+  }
+
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('STRIPE_WEBHOOK_SECRET is not configured on the server');
+    }
+    try {
+      return JSON.parse(rawBody) as Stripe.Event;
+    } catch {
+      throw new Error('Invalid JSON payload');
+    }
+  }
+
+  try {
+    return stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+  } catch (err: any) {
+    const errorMsg =
+      process.env.NODE_ENV === 'production'
+        ? 'Invalid webhook signature'
+        : `Webhook signature verification failed: ${err.message}`;
+    throw new Error(errorMsg);
+  }
+}
+
 export const PLAN_LIMITS = {
   free: {
     maxDiagrams: 3,
@@ -53,12 +90,22 @@ export const PLAN_LIMITS = {
   },
 } as const;
 
+import { getOrgPlanCache, setOrgPlanCache } from './cache';
+
 export type PlanFeature = keyof typeof PLAN_LIMITS['free'];
 
 /**
  * Returns the subscription plan of an organization ('free' | 'pro' | 'enterprise')
+ * Cached in Redis to prevent N+1 database queries on every rate check.
  */
 export async function getOrgPlan(orgId: string): Promise<keyof typeof PLAN_LIMITS> {
+  try {
+    const cachedPlan = await getOrgPlanCache(orgId);
+    if (cachedPlan && (cachedPlan in PLAN_LIMITS)) {
+      return cachedPlan as keyof typeof PLAN_LIMITS;
+    }
+  } catch {}
+
   const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(orgId);
   const org = isUuid
     ? await prisma.organization.findUnique({
@@ -71,7 +118,13 @@ export async function getOrgPlan(orgId: string): Promise<keyof typeof PLAN_LIMIT
       });
 
   const plan = (org?.plan || 'free') as keyof typeof PLAN_LIMITS;
-  return PLAN_LIMITS[plan] ? plan : 'free';
+  const resolvedPlan = PLAN_LIMITS[plan] ? plan : 'free';
+
+  try {
+    await setOrgPlanCache(orgId, resolvedPlan);
+  } catch {}
+
+  return resolvedPlan;
 }
 
 /**

@@ -22,12 +22,14 @@ const nextConfig = {
           { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains; preload' },
           // Permissions Policy: restrict camera and WebXR spatial tracking strictly to same-origin (self)
           { key: 'Permissions-Policy', value: 'camera=(self), xr-spatial-tracking=(self), microphone=(), geolocation=(), payment=()' },
-          // Content Security Policy tailored for Next.js, Three.js (WebGL) and Tesseract.js
+          // Content Security Policy tailored for Next.js, Three.js (WebGL) and Google Gemini AI
+          // SEC-02: 'unsafe-eval' eliminated in production; workers isolated in worker-src; upgrade-insecure-requests added
           {
             key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
+              // Three.js compiles shaders via GPU context (gl.compileShader); 'unsafe-eval' is restricted to non-production dev tools
+              isProd ? "script-src 'self' 'unsafe-inline'" : "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
               "style-src 'self' 'unsafe-inline'",
               `connect-src 'self' https://generativelanguage.googleapis.com wss: ${isProd ? '' : 'ws:'}`.trim(),
               "img-src 'self' data: blob: https:",
@@ -37,6 +39,7 @@ const nextConfig = {
               "base-uri 'self'",
               "form-action 'self'",
               "frame-ancestors 'none'",
+              "upgrade-insecure-requests",
             ].join('; '),
           },
         ],

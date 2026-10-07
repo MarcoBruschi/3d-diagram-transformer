@@ -359,13 +359,12 @@ export function AuthForm({ defaultTab = 'login' }: AuthFormProps) {
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400">
                     SENHA
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => alert('Para redefinir sua senha, solicite suporte ao administrador do workspace.')}
+                  <Link
+                    href="/auth/forgot-password"
                     className="text-[10px] text-sky-500 hover:underline"
                   >
                     Esqueceu a senha?
-                  </button>
+                  </Link>
                 </div>
                 <div className="relative">
                   <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />

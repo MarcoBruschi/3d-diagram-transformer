@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthUser } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
-import { parseDockerComposeToDiagram, parseDockerCompose, validateYamlSafety, sanitizeYamlText } from '@/lib/parsers/dockerComposeParser';
+import { parseDockerComposeToDiagram, parseDockerCompose, validateYamlSafety, sanitizeYamlText } from '@/lib/parser/dockerComposeParser';
 import { prisma } from '@/lib/server/db';
 import { checkDiagramQuota } from '@/lib/server/stripe';
 
@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
             error: `Limite do plano ${quota.plan.toUpperCase()} atingido (máx. ${quota.maxAllowed} diagramas). Faça upgrade para criar novos diagramas.`,
             code: 'PLAN_LIMIT_REACHED',
           },
-          { status: 403 }
+          { status: 402 }
         );
       }
 

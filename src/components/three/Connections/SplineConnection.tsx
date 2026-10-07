@@ -7,6 +7,7 @@ import { DiagramConnection, DiagramNode } from '@/types/diagram';
 import { useDiagramStore } from '@/store/useDiagramStore';
 import { useLayersStore } from '@/store/useLayersStore';
 import { FlowParticles } from './FlowParticles';
+import { sanitizeDiagramText } from '@/lib/security/sanitizer';
 
 interface SplineConnectionProps {
   connection: DiagramConnection;
@@ -101,10 +102,11 @@ export function SplineConnection({ connection, nodes }: SplineConnectionProps) {
   const tubeOpacity = isHighlighted ? 0.95 : isDimmed ? 0.15 : 0.55;
   const tubeRadius = isConnSelected ? 0.045 : isHighlighted ? 0.035 : 0.022;
 
-  const displayBadgeText =
+  const rawBadgeText =
     connection.protocol ||
     connection.label ||
     (connection.type ? `«${connection.type}»` : '');
+  const displayBadgeText = sanitizeDiagramText(rawBadgeText);
 
   const handleSelect = (e: React.MouseEvent | { stopPropagation: () => void }) => {
     e.stopPropagation();

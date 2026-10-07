@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
 import { invalidatePublicDiagramCache } from '@/lib/server/cache';
+import { sanitizeDiagramData, sanitizeText } from '@/lib/security/sanitizer';
+import { validateSafeUrl } from '@/lib/security/ssrf';
 
 const NodeSchema = z.object({
   id: z.string().min(1).max(100),
@@ -11,11 +13,11 @@ const NodeSchema = z.object({
   status: z.string().max(50).optional(),
   importance: z.number().int().min(1).max(5).optional(),
   description: z.string().max(1000).optional(),
-  position2D: z.object({ x: z.number(), y: z.number() }).optional(),
-  position3D: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
+  position2D: z.object({ x: z.number(), y: z.number() }).strict().optional(),
+  position3D: z.object({ x: z.number(), y: z.number(), z: z.number() }).strict().optional(),
   properties: z.record(z.string(), z.any()).optional(),
   metrics: z.record(z.string(), z.any()).optional(),
-});
+}).strict();
 
 const ConnectionSchema = z.object({
   id: z.string().min(1).max(100),
@@ -27,7 +29,7 @@ const ConnectionSchema = z.object({
   style: z.string().max(50).optional(),
   trafficRate: z.number().optional(),
   description: z.string().max(500).optional(),
-});
+}).strict();
 
 const UpdateDiagramSchema = z.object({
   name: z.string().min(1).max(255).optional(),
@@ -36,10 +38,17 @@ const UpdateDiagramSchema = z.object({
   data: z.object({
     nodes: z.array(NodeSchema).default([]),
     connections: z.array(ConnectionSchema).default([]),
-  }).optional(),
+  }).strict().optional(),
   isPublic: z.boolean().optional(),
-  thumbnailUrl: z.string().url().nullable().optional(),
-});
+  thumbnailUrl: z
+    .string()
+    .url()
+    .refine((val) => validateSafeUrl(val).valid, {
+      message: 'thumbnailUrl inválida, não autorizada ou aponta para rede privada (SSRF)',
+    })
+    .nullable()
+    .optional(),
+}).strict();
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -81,7 +90,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     const hasOrgAccess = authUser && userOrgId === diagram.organizationId;
     if (!hasOrgAccess && !diagram.isPublic) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+      return NextResponse.json({ error: 'Diagram not found' }, { status: 404 });
     }
 
     return NextResponse.json({ diagram });
@@ -132,32 +141,42 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
     }
 
     if (currentDiagram.organizationId !== userOrgId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+      return NextResponse.json({ error: 'Diagram not found' }, { status: 404 });
     }
 
     const body = await req.json();
     const validated = UpdateDiagramSchema.parse(body);
 
+    // BACK-05: Sanitize free-text fields and diagram nodes/connections data
+    const sanitizedData = validated.data ? sanitizeDiagramData(validated.data) : undefined;
+    const sanitizedName = validated.name ? sanitizeText(validated.name) : undefined;
+    const sanitizedDesc =
+      validated.description !== undefined
+        ? validated.description
+          ? sanitizeText(validated.description)
+          : null
+        : undefined;
+
     const updated = await prisma.$transaction(async (tx) => {
       let nodeCount = currentDiagram.nodeCount;
-      if (validated.data && Array.isArray(validated.data.nodes)) {
-        nodeCount = validated.data.nodes.length;
+      if (sanitizedData && Array.isArray(sanitizedData.nodes)) {
+        nodeCount = sanitizedData.nodes.length;
       }
 
       const updatedDiagram = await tx.diagram.update({
         where: { id },
         data: {
-          ...(validated.name && { name: validated.name }),
-          ...(validated.description !== undefined && { description: validated.description }),
+          ...(sanitizedName && { name: sanitizedName }),
+          ...(sanitizedDesc !== undefined && { description: sanitizedDesc }),
           ...(validated.type && { type: validated.type }),
-          ...(validated.data && { data: validated.data as any, nodeCount }),
+          ...(sanitizedData && { data: sanitizedData as any, nodeCount }),
           ...(validated.isPublic !== undefined && { isPublic: validated.isPublic }),
           ...(validated.thumbnailUrl !== undefined && { thumbnailUrl: validated.thumbnailUrl }),
         },
       });
 
       // If data was updated, record a new version
-      if (validated.data) {
+      if (sanitizedData) {
         const latestVersion = await tx.diagramVersion.findFirst({
           where: { diagramId: id },
           orderBy: { version: 'desc' },
@@ -170,7 +189,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
           data: {
             diagramId: id,
             version: nextVersion,
-            data: validated.data as any,
+            data: sanitizedData as any,
             createdBy: authUser.userId,
           },
         });
@@ -228,20 +247,27 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
     }
 
     let userOrgId = authUser.organizationId;
-    if (!UUID_REGEX.test(userOrgId)) {
+    let userId = authUser.userId;
+    if (!UUID_REGEX.test(userOrgId) || !UUID_REGEX.test(userId)) {
       const dbUser = await prisma.user.findFirst({
         where: UUID_REGEX.test(authUser.userId) ? { id: authUser.userId } : { email: authUser.email },
-        select: { organizationId: true },
+        select: { id: true, organizationId: true },
       });
       if (dbUser?.organizationId) userOrgId = dbUser.organizationId;
+      if (dbUser?.id) userId = dbUser.id;
     }
 
     if (currentDiagram.organizationId !== userOrgId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+      return NextResponse.json({ error: 'Diagram not found' }, { status: 404 });
     }
 
     if (authUser.role === 'viewer') {
-      return NextResponse.json({ error: 'Permission denied' }, { status: 403 });
+      return NextResponse.json({ error: 'Viewers cannot delete diagrams' }, { status: 403 });
+    }
+
+    const isOwnerOrAdmin = authUser.role === 'admin' || currentDiagram.createdBy === authUser.userId || currentDiagram.createdBy === userId;
+    if (!isOwnerOrAdmin) {
+      return NextResponse.json({ error: 'Only administrators or the diagram creator can delete this diagram' }, { status: 403 });
     }
 
     await prisma.$transaction(async (tx) => {

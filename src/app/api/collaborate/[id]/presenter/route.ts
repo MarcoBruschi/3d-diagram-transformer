@@ -4,6 +4,7 @@ import { getAuthUser } from '@/lib/server/auth';
 import { redis } from '@/lib/server/redis';
 import { checkPlanFeature } from '@/lib/server/stripe';
 import { prisma } from '@/lib/server/db';
+import { checkRateLimit, getRateLimitIdentifier } from '@/lib/server/ratelimit';
 
 const CameraSyncSchema = z.object({
   position: z.array(z.number()).length(3),
@@ -28,6 +29,13 @@ const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 // GET /api/collaborate/:id/presenter - Get active presenter camera state
 export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
+    const authUser = await getAuthUser(req);
+    const rateIdentifier = getRateLimitIdentifier(req, authUser?.userId);
+    const rateCheck = await checkRateLimit(rateIdentifier, 'presenter-get', 600, 60);
+    if (!rateCheck.success) {
+      return NextResponse.json({ error: 'Muitas requisições ao apresentador.' }, { status: 429 });
+    }
+
     const { id } = await params;
     const isUuid = UUID_REGEX.test(id);
 
@@ -35,8 +43,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       where: isUuid ? { OR: [{ id }, { shareToken: id }] } : { shareToken: id },
       select: { id: true, isPublic: true, organizationId: true, name: true },
     });
-
-    const authUser = await getAuthUser(req);
 
     if (!diagram && authUser) {
       const orgDiagram = await prisma.diagram.findFirst({
@@ -91,6 +97,11 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const authUser = await getAuthUser(req);
     if (!authUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const rateCheck = await checkRateLimit(`user:${authUser.userId}`, 'presenter-broadcast', 600, 60);
+    if (!rateCheck.success) {
+      return NextResponse.json({ error: 'Muitas transmissões do apresentador.' }, { status: 429 });
     }
 
     let userOrgId = authUser.organizationId;

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { formatUserErrorMessage } from '@/components/ui/Toast';
 
 export default function GlobalError({
   error,
@@ -13,6 +14,8 @@ export default function GlobalError({
     console.error('[Global Error Boundary Caught]:', error);
   }, [error]);
 
+  const displayMessage = formatUserErrorMessage(error);
+
   return (
     <html lang="pt-BR">
       <body className="min-h-screen flex flex-col items-center justify-center p-6 bg-[#07080B] text-white font-sans text-center select-none m-0">
@@ -22,7 +25,7 @@ export default function GlobalError({
           </div>
           <h2 className="text-xl font-bold mb-2 text-white">Falha no Carregamento</h2>
           <p className="text-sm text-slate-400 mb-6 leading-relaxed">
-            {error?.message || 'Ocorreu um erro crítico ao renderizar a aplicação.'}
+            {displayMessage}
           </p>
           <div className="flex items-center justify-center gap-3">
             <button

@@ -1,35 +1,134 @@
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { redis } from './redis';
 
-const DEFAULT_JWT_SECRET = 'super-secure-3d-diagram-jwt-secret-min-32-chars';
-const DEFAULT_REFRESH_SECRET = 'super-secure-refresh-secret-min-32-chars';
+/**
+ * Calculates the Shannon entropy of a string (in bits per character).
+ * H(X) = -sum(P(x) * log2(P(x)))
+ */
+export function calculateShannonEntropy(str: string): number {
+  if (!str || str.length === 0) return 0;
+  const freqs = new Map<string, number>();
+  for (const char of str) {
+    freqs.set(char, (freqs.get(char) || 0) + 1);
+  }
+  let entropy = 0;
+  const len = str.length;
+  for (const count of freqs.values()) {
+    const p = count / len;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}
 
-export function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (process.env.NODE_ENV === 'production') {
-    if (!secret || secret === DEFAULT_JWT_SECRET || secret.length < 32) {
+const INSECURE_KEY_PATTERNS = [
+  /replace/i,
+  /super-secure/i,
+  /dev[-_]?key/i,
+  /your[-_]?secret/i,
+  /example/i,
+  /change[-_]?me/i,
+  /default/i,
+  /dummy/i,
+];
+
+/**
+ * Validates that a secret meets cryptographic entropy requirements:
+ * - Must be explicitly configured in the environment (zero hardcoded fallback)
+ * - Minimum length >= 64 characters (representing at least 512 bits / 64 bytes of entropy)
+ * - Free of whitespace, escape characters, or predictable placeholder phrases
+ * - Minimum character diversity (unique characters >= 12)
+ * - No repeating sequence cycles (e.g. repeating patterns)
+ * - Minimum Shannon entropy >= 3.0 bits per character
+ *
+ * Enforced unconditionally across all environments (production, development, test).
+ */
+export function validateSecretEntropy(
+  name: 'JWT_SECRET' | 'JWT_REFRESH_SECRET',
+  secret: string | undefined
+): string {
+  if (!secret || typeof secret !== 'string' || secret.trim().length === 0) {
+    throw new Error(
+      `[Security FATAL] ${name} is not set in environment variables. ` +
+      `Hardcoded string fallbacks have been removed. ` +
+      `A cryptographically secure key of at least 64 random characters (512 bits) is required even in development. ` +
+      `Generate with: openssl rand -hex 64`
+    );
+  }
+
+  // 1. Reject whitespace or control characters anywhere in the secret
+  if (/\s/.test(secret)) {
+    throw new Error(
+      `[Security FATAL] ${name} contains prohibited whitespace characters. ` +
+      `Generate a clean key with: openssl rand -hex 64`
+    );
+  }
+
+  const trimmed = secret.trim();
+
+  // 2. Minimum length requirement: >= 64 characters
+  if (trimmed.length < 64) {
+    throw new Error(
+      `[Security FATAL] ${name} has insufficient length (${trimmed.length} characters). ` +
+      `Minimum requirement is 64 random characters (512 bits of entropy). ` +
+      `Generate with: openssl rand -hex 64`
+    );
+  }
+
+  // 3. Reject known placeholder or insecure patterns
+  for (const pattern of INSECURE_KEY_PATTERNS) {
+    if (pattern.test(trimmed)) {
       throw new Error(
-        '[Security FATAL] JWT_SECRET must be explicitly set with at least 32 characters in production. Fallback defaults are blocked.'
+        `[Security FATAL] ${name} contains insecure placeholder or predictable text matching ${pattern}. ` +
+        `Generate a cryptographically random key with: openssl rand -hex 64`
       );
     }
-    return secret;
   }
-  return secret || DEFAULT_JWT_SECRET;
+
+  // 4. Character diversity check (at least 12 distinct characters)
+  const uniqueChars = new Set(trimmed).size;
+  if (uniqueChars < 12) {
+    throw new Error(
+      `[Security FATAL] ${name} has insufficient character diversity (${uniqueChars} unique characters, minimum 12 required). ` +
+      `Generate a cryptographically random key with: openssl rand -hex 64`
+    );
+  }
+
+  // 5. Cyclic repetition check (blocks periodic repeating patterns like 'abcd1234abcd1234...')
+  if (/^(.{1,16})\1+$/.test(trimmed)) {
+    throw new Error(
+      `[Security FATAL] ${name} is formed by a repeating sequence pattern. ` +
+      `Generate a cryptographically random key with: openssl rand -hex 64`
+    );
+  }
+
+  // 6. Shannon entropy check (>= 3.0 bits per character)
+  const entropy = calculateShannonEntropy(trimmed);
+  if (entropy < 3.0) {
+    throw new Error(
+      `[Security FATAL] ${name} has insufficient Shannon entropy (${entropy.toFixed(2)} bits/char, minimum 3.0 required). ` +
+      `Generate a cryptographically random key with: openssl rand -hex 64`
+    );
+  }
+
+  return trimmed;
+}
+
+export function getJwtSecret(): string {
+  return validateSecretEntropy('JWT_SECRET', process.env.JWT_SECRET);
 }
 
 export function getJwtRefreshSecret(): string {
-  const secret = process.env.JWT_REFRESH_SECRET;
-  if (process.env.NODE_ENV === 'production') {
-    if (!secret || secret === DEFAULT_REFRESH_SECRET || secret.length < 32) {
-      throw new Error(
-        '[Security FATAL] JWT_REFRESH_SECRET must be explicitly set with at least 32 characters in production. Fallback defaults are blocked.'
-      );
-    }
-    return secret;
+  const refreshSecret = validateSecretEntropy('JWT_REFRESH_SECRET', process.env.JWT_REFRESH_SECRET);
+  const accessSecret = process.env.JWT_SECRET?.trim();
+  if (accessSecret && refreshSecret === accessSecret) {
+    throw new Error(
+      '[Security FATAL] JWT_SECRET and JWT_REFRESH_SECRET must not be identical. ' +
+      'Each secret requires independent 512-bit entropy.'
+    );
   }
-  return secret || DEFAULT_REFRESH_SECRET;
+  return refreshSecret;
 }
 
 // Access token TTL must match jwt expiresIn below (15 min = 900 s)
@@ -158,3 +257,158 @@ export async function getAuthUser(req: NextRequest): Promise<TokenPayload | null
   if (!token) return null;
   return verifyAccessToken(token);
 }
+
+/**
+ * BACK-01: Determines whether cookies must be marked with secure: true.
+ * - Always true in production.
+ * - In local dev: true when using localhost with HTTPS (detected via protocol or headers)
+ *   or when COOKIE_SECURE=true. Only false when explicitly in insecure local HTTP.
+ */
+export function isSecureCookie(req?: NextRequest | Request): boolean {
+  if (process.env.NODE_ENV === 'production') return true;
+  if (process.env.COOKIE_SECURE === 'true') return true;
+  if (process.env.COOKIE_SECURE === 'false') return false;
+
+  if (req) {
+    const proto = req.headers.get('x-forwarded-proto');
+    if (proto === 'https') return true;
+    if (proto === 'http') return false;
+
+    if ('nextUrl' in req && req.nextUrl?.protocol) {
+      return req.nextUrl.protocol === 'https:';
+    }
+    if (typeof req.url === 'string') {
+      try {
+        return new URL(req.url).protocol === 'https:';
+      } catch {}
+    }
+  }
+
+  const appUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL;
+  if (appUrl?.startsWith('https://')) return true;
+
+  return false;
+}
+
+export const REFRESH_COOKIE_NAME = 'refreshToken';
+export const LEGACY_REFRESH_COOKIE_NAME = 'diag_refresh_token';
+
+/**
+ * Standardized cookie configuration for Refresh Tokens:
+ * httpOnly: true, sameSite: 'strict', path: '/api/auth'
+ */
+export function getRefreshTokenCookieOptions(req?: NextRequest | Request): {
+  httpOnly: boolean;
+  secure: boolean;
+  sameSite: 'strict';
+  path: string;
+  maxAge: number;
+} {
+  return {
+    httpOnly: true,
+    secure: isSecureCookie(req),
+    sameSite: 'strict',
+    path: '/api/auth',
+    maxAge: 30 * 24 * 60 * 60, // 30 days
+  };
+}
+
+/**
+ * Standardizes setting the refresh token cookie according to security requirements:
+ * httpOnly: true, sameSite: 'strict', path: '/api/auth', secure: isSecureCookie(req).
+ */
+export function setRefreshTokenCookie(
+  response: NextResponse,
+  token: string,
+  req?: NextRequest | Request
+): void {
+  const options = getRefreshTokenCookieOptions(req);
+  response.cookies.set(REFRESH_COOKIE_NAME, token, options);
+  response.cookies.set(LEGACY_REFRESH_COOKIE_NAME, token, options);
+}
+
+/**
+ * Standardizes clearing refresh token cookies across both /api/auth and legacy / paths.
+ */
+export function clearRefreshTokenCookie(
+  response: NextResponse,
+  req?: NextRequest | Request
+): void {
+  const secure = isSecureCookie(req);
+  // Clear from isolated /api/auth path
+  response.cookies.set(REFRESH_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure,
+    sameSite: 'strict',
+    path: '/api/auth',
+    maxAge: 0,
+  });
+  response.cookies.set(LEGACY_REFRESH_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure,
+    sameSite: 'strict',
+    path: '/api/auth',
+    maxAge: 0,
+  });
+
+  // Also clear legacy path: '/' to prevent stale orphaned cookies
+  response.cookies.set(REFRESH_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure,
+    sameSite: 'strict',
+    path: '/',
+    maxAge: 0,
+  });
+  response.cookies.set(LEGACY_REFRESH_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure,
+    sameSite: 'strict',
+    path: '/',
+    maxAge: 0,
+  });
+}
+
+/**
+ * BACK-03: Resolves trusted app origin to prevent OAuth Host Header Injection.
+ * Discards unvalidated x-forwarded-host. Uses APP_URL / NEXT_PUBLIC_APP_URL or
+ * strictly validates the request host against an allowlist.
+ */
+export function getTrustedAppOrigin(req?: NextRequest | Request): string {
+  const envUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL;
+  if (envUrl) {
+    try {
+      const parsed = new URL(envUrl);
+      return parsed.origin;
+    } catch {}
+  }
+
+  if (req) {
+    let reqUrl: URL | null = null;
+    try {
+      reqUrl = 'nextUrl' in req && (req as any).nextUrl ? (req as any).nextUrl : new URL(req.url);
+    } catch {}
+
+    const host = req.headers.get('host') || reqUrl?.host || 'localhost:3000';
+    const allowedHostPatterns = [
+      /^localhost(:\d+)?$/,
+      /^127\.0\.0\.1(:\d+)?$/,
+      /^[a-zA-Z0-9-]+\.vercel\.app$/,
+      /^[a-zA-Z0-9-]+\.prism3d\.app$/,
+    ];
+
+    const isHostAllowed = allowedHostPatterns.some((pattern) => pattern.test(host));
+    const safeHost = isHostAllowed ? host : 'localhost:3000';
+    const proto =
+      process.env.NODE_ENV === 'production'
+        ? 'https'
+        : req.headers.get('x-forwarded-proto') === 'https'
+        ? 'https'
+        : reqUrl?.protocol?.replace(':', '') || 'http';
+
+    return `${proto}://${safeHost}`;
+  }
+
+  return 'http://localhost:3000';
+}
+
+

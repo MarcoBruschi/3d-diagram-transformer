@@ -31,7 +31,7 @@ export function HeroSection({ onUploadClick }: HeroSectionProps) {
     >
       {/* Precision CAD Calibration Callouts */}
       <div className="absolute top-20 left-8 font-mono text-[10px] text-slate-400 dark:text-[#2A374F] select-none pointer-events-none tracking-widest">
-        SYS.LOC // [41°24'12.2"N 2°10'26.5"E]
+        {'SYS.LOC // [41°24\'12.2"N 2°10\'26.5"E]'}
       </div>
       <div className="absolute top-20 right-8 font-mono text-[10px] text-slate-400 dark:text-[#2A374F] select-none pointer-events-none tracking-widest">
         VIEWPORT // [6DOF_SPATIAL_SYNC]

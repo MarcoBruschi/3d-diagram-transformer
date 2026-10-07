@@ -1,4 +1,5 @@
 import { fetchWithTimeout, FetchWithTimeoutOptions } from './fetchWithTimeout';
+import { toast, formatUserErrorMessage } from '@/components/ui/Toast';
 
 /**
  * Resilient API Client with Exponential Backoff Retry and Jitter
@@ -66,7 +67,17 @@ export async function apiClient<T = any>(
         } catch {
           errorData = { error: response.statusText };
         }
-        const error = new Error(errorData.error || errorData.message || `HTTP ${response.status}`);
+
+        // Intercept 429 rate limit to show live countdown toast
+        if (response.status === 429) {
+          const retryHeader = response.headers.get('Retry-After');
+          const retrySeconds = errorData.retryAfter || (retryHeader ? parseInt(retryHeader, 10) : 30) || 30;
+          toast.rateLimit(retrySeconds);
+        }
+
+        const rawMsg = errorData.error || errorData.message || `HTTP ${response.status}`;
+        const sanitizedMsg = formatUserErrorMessage(rawMsg);
+        const error = new Error(sanitizedMsg);
         (error as any).status = response.status;
         (error as any).data = errorData;
         throw error;

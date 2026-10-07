@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
-import { getAuthUser } from '@/lib/server/auth';
+import { getAuthUser, getTrustedAppOrigin } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
 import { redis } from '@/lib/server/redis';
 
@@ -11,17 +11,17 @@ export const dynamic = 'force-dynamic';
 const InviteMemberSchema = z.object({
   email: z.string().email('E-mail inválido'),
   role: z.enum(['admin', 'editor', 'viewer']).default('editor'),
-});
+}).strict();
 
 const UpdateMemberRoleSchema = z.object({
   memberId: z.string().uuid().optional(),
   userId: z.string().uuid().optional(),
   role: z.enum(['admin', 'editor', 'viewer']),
-});
+}).strict();
 
 const DeleteMemberSchema = z.object({
   memberId: z.string().uuid('ID de membro inválido'),
-});
+}).strict();
 
 // GET /api/workspaces/members - Get all members of current user's organization and invite link
 export async function GET(req: NextRequest) {
@@ -98,8 +98,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || 'localhost:3000';
-    const proto = req.headers.get('x-forwarded-proto') || 'http';
+    const origin = getTrustedAppOrigin(req);
 
     // 3. Graceful fallback if database organization is missing
     if (!org) {
@@ -120,12 +119,12 @@ export async function GET(req: NextRequest) {
             createdAt: new Date().toISOString(),
           },
         ],
-        inviteUrl: `${proto}://${host}/register?invite=${fallbackSlug}`,
+        inviteUrl: `${origin}/register?invite=${fallbackSlug}`,
       });
     }
 
     if (!org.inviteToken) {
-      const token = 'inv_editor_' + crypto.randomBytes(16).toString('hex');
+      const token = 'inv_' + crypto.randomBytes(12).toString('hex');
       try {
         await redis.set(
           `workspace:invite:${token}`,
@@ -141,7 +140,7 @@ export async function GET(req: NextRequest) {
       org.inviteToken = token;
     }
 
-    const inviteUrl = `${proto}://${host}/register?invite=${org.inviteToken}`;
+    const inviteUrl = `${origin}/register?invite=${org.inviteToken}`;
 
     const membersMap = new Map<string, any>();
     for (const u of org.users || []) {
@@ -234,8 +233,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Organization not found' }, { status: 404 });
     }
 
-    // Generate role-encoded invite token: inv_<role>_<hex32>
-    const token = `inv_${validated.role}_${crypto.randomBytes(16).toString('hex')}`;
+    // Generate role-encoded invite token: inv_<hex24> (role preserved in Redis payload)
+    const token = `inv_${crypto.randomBytes(12).toString('hex')}`;
 
     // Store invite metadata in Redis with 30-day expiration
     try {
@@ -256,9 +255,8 @@ export async function POST(req: NextRequest) {
     });
     org.inviteToken = token;
 
-    const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || 'localhost:3000';
-    const proto = req.headers.get('x-forwarded-proto') || 'http';
-    const inviteUrl = `${proto}://${host}/register?invite=${org.inviteToken}`;
+    const origin = getTrustedAppOrigin(req);
+    const inviteUrl = `${origin}/register?invite=${org.inviteToken}`;
 
     // Check if target user exists in system
     const existingUser = await prisma.user.findUnique({

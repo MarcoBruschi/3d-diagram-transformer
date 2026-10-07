@@ -2,19 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
 import { checkPlanFeature } from '@/lib/server/stripe';
+import { validateGLB, createGLBBinary, sanitizeXmlAttribute } from '@/lib/export/glbValidator';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
-}
-
-function escapeXml(unsafe: string): string {
-  if (!unsafe) return '';
-  return unsafe
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
 }
 
 export async function GET(req: NextRequest, { params }: RouteParams) {
@@ -36,7 +27,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     const hasAccess = authUser && authUser.organizationId === diagram.organizationId;
     if (!hasAccess && !diagram.isPublic) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+      return NextResponse.json({ error: 'Diagram not found' }, { status: 404 });
     }
 
     // STRICT PLAN PERMISSION CHECK
@@ -78,18 +69,26 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const nodes: any[] = Array.isArray(graph?.nodes) ? graph.nodes : [];
     const connections: any[] = Array.isArray(graph?.connections) ? graph.connections : [];
 
+    // Max node export bound defense
+    if (nodes.length > 2000) {
+      return NextResponse.json(
+        { error: 'Diagrama excede o limite máximo de 2000 nós para exportação direta.', code: 'PAYLOAD_TOO_LARGE' },
+        { status: 413 }
+      );
+    }
+
     switch (format) {
       case 'mermaid': {
         let mermaidCode = 'graph TD\n';
         for (const node of nodes) {
-          const cleanId = node.id.replace(/[^a-zA-Z0-9_]/g, '_');
-          const cleanName = (node.name || node.id).replace(/"/g, "'");
-          mermaidCode += `  ${cleanId}["${cleanName} (${node.type || 'service'})"]\n`;
+          const cleanId = String(node.id || '').replace(/[^a-zA-Z0-9_]/g, '_');
+          const cleanName = sanitizeXmlAttribute(String(node.name || node.id)).replace(/"/g, "'");
+          mermaidCode += `  ${cleanId}["${cleanName} (${sanitizeXmlAttribute(node.type || 'service')})"]\n`;
         }
         for (const conn of connections) {
-          const source = (conn.source || '').replace(/[^a-zA-Z0-9_]/g, '_');
-          const target = (conn.target || '').replace(/[^a-zA-Z0-9_]/g, '_');
-          const label = conn.label ? `|"${conn.label}"|` : '';
+          const source = String(conn.source || '').replace(/[^a-zA-Z0-9_]/g, '_');
+          const target = String(conn.target || '').replace(/[^a-zA-Z0-9_]/g, '_');
+          const label = conn.label ? `|"${sanitizeXmlAttribute(conn.label)}"|` : '';
           mermaidCode += `  ${source} -->${label} ${target}\n`;
         }
 
@@ -102,8 +101,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       }
 
       case 'drawio': {
-        const safeDiagramName = escapeXml(diagram.name);
-        const safeDiagramId = escapeXml(diagram.id);
+        const safeDiagramName = sanitizeXmlAttribute(diagram.name);
+        const safeDiagramId = sanitizeXmlAttribute(diagram.id);
         let xml = `<?xml version="1.0" encoding="UTF-8"?>
 <mxfile host="app.diagrams.net" modified="${new Date().toISOString()}" agent="3D Diagram Transformer" version="21.0.0">
   <diagram name="${safeDiagramName}" id="${safeDiagramId}">
@@ -115,19 +114,19 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         nodes.forEach((n, idx) => {
           const x = 100 + (idx % 4) * 220;
           const y = 100 + Math.floor(idx / 4) * 140;
-          const safeId = escapeXml(String(n.id ?? ''));
-          const safeName = escapeXml(String(n.name || n.id || ''));
-          const safeType = escapeXml(String(n.type || 'service'));
+          const safeId = sanitizeXmlAttribute(String(n.id ?? ''));
+          const safeName = sanitizeXmlAttribute(String(n.name || n.id || ''));
+          const safeType = sanitizeXmlAttribute(String(n.type || 'service'));
           xml += `        <mxCell id="${safeId}" value="${safeName}&#xa;(${safeType})" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#2563eb;fontColor=#ffffff;strokeColor=#1d4ed8;" vertex="1" parent="1">
           <mxGeometry x="${x}" y="${y}" width="160" height="70" as="geometry"/>
         </mxCell>\n`;
         });
 
         connections.forEach((c) => {
-          const safeId = escapeXml(String(c.id ?? ''));
-          const safeLabel = escapeXml(String(c.label || ''));
-          const safeSource = escapeXml(String(c.source ?? ''));
-          const safeTarget = escapeXml(String(c.target ?? ''));
+          const safeId = sanitizeXmlAttribute(String(c.id ?? ''));
+          const safeLabel = sanitizeXmlAttribute(String(c.label || ''));
+          const safeSource = sanitizeXmlAttribute(String(c.source ?? ''));
+          const safeTarget = sanitizeXmlAttribute(String(c.target ?? ''));
           xml += `        <mxCell id="${safeId}" value="${safeLabel}" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="${safeSource}" target="${safeTarget}">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>\n`;
@@ -242,6 +241,22 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         };
 
         const cleanFilename = diagram.name.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+
+        if (format === 'glb') {
+          const glbBuffer = createGLBBinary(gltfData);
+          const validation = validateGLB(glbBuffer);
+          if (!validation.valid) {
+            throw new Error(`GLB packaging error: ${validation.error}`);
+          }
+
+          return new NextResponse(new Uint8Array(glbBuffer), {
+            headers: {
+              'Content-Type': 'model/gltf-binary',
+              'Content-Disposition': `attachment; filename="${cleanFilename}.glb"`,
+            },
+          });
+        }
+
         return new NextResponse(JSON.stringify(gltfData, null, 2), {
           headers: {
             'Content-Type': 'model/gltf+json',

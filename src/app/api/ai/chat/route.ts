@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
-import { checkRateLimit, checkPlanRateLimit } from '@/lib/server/ratelimit';
+import { checkRateLimit, checkPlanRateLimit, getClientIp, checkByokRateLimit } from '@/lib/server/ratelimit';
+import { extractGeminiApiKey, missingGeminiKeyResponse, GeminiApiKeySchema } from '@/lib/server/geminiAuth';
+import { checkAiSpendingCap, recordAiSpending } from '@/lib/server/spendingCap';
+import { logger, redactSensitiveString } from '@/lib/server/logger';
 
 import { PRESET_DIAGRAMS } from '@/data/presets';
 
@@ -14,6 +17,8 @@ const ChatSchema = z.object({
     content: z.string(),
   })).optional(),
   diagramData: z.any().optional(),
+  userApiKey: GeminiApiKeySchema.optional(),
+  apiKey: GeminiApiKeySchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -77,12 +82,38 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Regra de Ouro: Somente GEMINI_API_KEY no server-side
-    const apiKey = process.env.GEMINI_API_KEY;
+    // Unified Gemini BYOK Key Extraction: Header X-Gemini-API-Key > Body userApiKey > Server Env
+    const { apiKey, isByok } = extractGeminiApiKey(req, body);
     if (!apiKey) {
-      return NextResponse.json({
-        reply: `Assistente de Arquitetura: O diagrama "${diagram.name}" possui ${Array.isArray((diagram.data as any)?.nodes) ? (diagram.data as any).nodes.length : 0} componentes mapeados na topologia. Para ativar o chat conversacional generativo completo, configure a chave GEMINI_API_KEY no arquivo .env.`,
-      });
+      return missingGeminiKeyResponse(
+        `Assistente de Arquitetura: Para ativar o chat conversacional generativo completo, configure sua chave própria no cabeçalho X-Gemini-API-Key ou configure a variável GEMINI_API_KEY no arquivo .env.`
+      );
+    }
+
+    // SEC-04: Atomic IP rate limit for BYOK requests to prevent proxy flooding
+    const clientIp = getClientIp(req);
+    if (isByok) {
+      const byokRate = await checkByokRateLimit(clientIp, 30, 60);
+      if (!byokRate.success) {
+        return NextResponse.json(
+          { error: 'Limite de requisições de IA por IP excedido para chave BYOK. Aguarde um minuto.' },
+          { status: 429 }
+        );
+      }
+    }
+
+    // Budget Spending Cap check (BYOK users are exempt from SaaS platform limits)
+    if (authUser && !isByok) {
+      const budgetCheck = await checkAiSpendingCap(authUser.organizationId, 1, isByok);
+      if (!budgetCheck.allowed) {
+        return NextResponse.json(
+          {
+            error: budgetCheck.message,
+            code: 'AI_BUDGET_EXCEEDED',
+          },
+          { status: 402 }
+        );
+      }
     }
 
     const diagramContext = JSON.stringify(diagram.data);
@@ -113,7 +144,8 @@ Answer the user's questions clearly, concisely, and accurately based on the arch
       },
     ];
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+    // Clean upstream URL without query parameters - API key is sent strictly in HTTP header x-goog-api-key
+    const geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
     const response = await fetch(geminiUrl, {
       method: 'POST',
@@ -132,8 +164,12 @@ Answer the user's questions clearly, concisely, and accurately based on the arch
 
     if (!response.ok) {
       const errText = await response.text();
-      console.warn('Gemini Chat error:', response.status, errText);
+      logger.warn('Gemini Chat error', { status: response.status, error: redactSensitiveString(errText) });
       return NextResponse.json({ error: 'Failed to contact Gemini model' }, { status: 502 });
+    }
+
+    if (authUser) {
+      await recordAiSpending(authUser.organizationId, 1, isByok);
     }
 
     const data = await response.json();
@@ -144,7 +180,7 @@ Answer the user's questions clearly, concisely, and accurately based on the arch
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: (error as any).issues?.[0]?.message || 'Invalid chat payload' }, { status: 400 });
     }
-    console.error('[AI Chat Error]:', error);
+    logger.error('[AI Chat Error]', { error: redactSensitiveString(error?.message || String(error)) });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -7,7 +7,7 @@ import {
   removeParticipant,
   updateWorkspacePresence,
 } from '@/lib/server/presence';
-import { checkRateLimit } from '@/lib/server/ratelimit';
+import { checkRateLimit, getRateLimitIdentifier } from '@/lib/server/ratelimit';
 import { checkPlanFeature } from '@/lib/server/stripe';
 import { redis } from '@/lib/server/redis';
 import { prisma } from '@/lib/server/db';
@@ -52,14 +52,19 @@ const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 // GET /api/collaborate/:id - Get list of active participants and live mutation
 export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
+    const authUser = await getAuthUser(req);
+    const rateIdentifier = getRateLimitIdentifier(req, authUser?.userId);
+    const rateCheck = await checkRateLimit(rateIdentifier, 'collaborate-get', 600, 60);
+    if (!rateCheck.success) {
+      return NextResponse.json({ error: 'Muitas requisições de colaboração.' }, { status: 429 });
+    }
+
     const { id } = await params;
     const isUuid = UUID_REGEX.test(id);
     let diagram = await prisma.diagram.findFirst({
       where: isUuid ? { OR: [{ id }, { shareToken: id }] } : { shareToken: id },
       select: { id: true, name: true, organizationId: true, isPublic: true },
     });
-
-    const authUser = await getAuthUser(req);
 
     if (!diagram && authUser) {
       const orgDiagram = await prisma.diagram.findFirst({
@@ -98,8 +103,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     if (!diagram.isPublic && !isTenantMember) {
       return NextResponse.json(
-        { error: 'Apenas membros da organização proprietária podem acessar a colaboração deste diagrama.' },
-        { status: 403 }
+        { error: 'Diagram not found' },
+        { status: 404 }
       );
     }
 
@@ -146,7 +151,9 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 export async function POST(req: NextRequest, { params }: RouteParams) {
   try {
     const clientIp = req.headers.get('x-forwarded-for') || '127.0.0.1';
-    const rateCheck = await checkRateLimit(clientIp, 'presence-heartbeat', 1200, 60);
+    const authUser = await getAuthUser(req);
+    const rateIdentifier = getRateLimitIdentifier(req, authUser?.userId);
+    const rateCheck = await checkRateLimit(rateIdentifier, 'presence-heartbeat', 1200, 60);
     if (!rateCheck.success) {
       return NextResponse.json({ error: 'Too many heartbeat requests' }, { status: 429 });
     }
@@ -157,8 +164,6 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       where: isUuid ? { OR: [{ id }, { shareToken: id }] } : { shareToken: id },
       select: { id: true, name: true, organizationId: true, isPublic: true },
     });
-
-    const authUser = await getAuthUser(req);
 
     if (!diagram && authUser) {
       const orgDiagram = await prisma.diagram.findFirst({
@@ -196,15 +201,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const isTenantMember = authUser?.organizationId === diagram.organizationId;
 
     if (!diagram.isPublic && !isTenantMember) {
-      if (!authUser) {
-        return NextResponse.json(
-          { error: 'Autenticação necessária para participar da colaboração em tempo real', code: 'AUTH_REQUIRED' },
-          { status: 401 }
-        );
-      }
       return NextResponse.json(
-        { error: 'Apenas membros da organização proprietária podem acessar a colaboração deste diagrama.' },
-        { status: 403 }
+        { error: 'Diagram not found' },
+        { status: 404 }
       );
     }
 
@@ -268,23 +267,44 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       });
     }
 
-    // 3. Handle live diagram mutation if provided
+    // 3. Handle live diagram mutation with Optimistic Concurrency Control / LWW
     let liveDiagramMutation: any = null;
     const liveKey = `diagram:live:${roomId}`;
+
+    let currentStoredMutation: any = null;
+    try {
+      const rawCurrent = await redis.get(liveKey);
+      if (rawCurrent) {
+        currentStoredMutation = JSON.parse(rawCurrent);
+      }
+    } catch {}
+
     if (validated.diagramMutation) {
-      liveDiagramMutation = validated.diagramMutation;
-      try {
-        await redis.set(liveKey, JSON.stringify(liveDiagramMutation), 'EX', 3600);
-      } catch (err) {
-        console.warn('[Collaborate] Error saving live diagram mutation:', err);
+      const incoming = validated.diagramMutation;
+      const incomingVer = typeof incoming.version === 'number' ? incoming.version : undefined;
+      const currentVer = typeof currentStoredMutation?.version === 'number' ? currentStoredMutation.version : undefined;
+
+      // Stale mutation check: do not overwrite newer changes with an older client version
+      if (incomingVer !== undefined && currentVer !== undefined && incomingVer < currentVer) {
+        // Concurrency conflict: client sent stale mutation. Preserve authoritative newer mutation
+        liveDiagramMutation = currentStoredMutation;
+      } else {
+        // Accept incoming mutation with documented Last-Write-Wins timestamp & author
+        liveDiagramMutation = {
+          ...incoming,
+          lastModifiedBy: userId,
+          timestamp: Date.now(),
+          version: incomingVer ?? (currentVer ? currentVer + 1 : 1),
+        };
+
+        try {
+          await redis.set(liveKey, JSON.stringify(liveDiagramMutation), 'EX', 3600);
+        } catch (err) {
+          console.warn('[Collaborate] Error saving live diagram mutation:', err);
+        }
       }
     } else {
-      try {
-        const raw = await redis.get(liveKey);
-        if (raw) {
-          liveDiagramMutation = JSON.parse(raw);
-        }
-      } catch {}
+      liveDiagramMutation = currentStoredMutation;
     }
 
     const participants = await getActiveParticipants(roomId);

@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { ToastProvider } from '@/components/ui/Toast';
 import { ProcessingHUD } from '@/components/processing/ProcessingHUD';
 import { CookieConsentBanner } from '@/components/compliance/CookieConsentBanner';
 
@@ -12,15 +14,19 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const reqHeaders = await headers();
+  const nonce = reqHeaders.get('x-nonce') ?? undefined;
+
   return (
     <html lang="pt-BR" suppressHydrationWarning className="dark">
       <head>
         <script
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `
               (function() {
@@ -50,9 +56,11 @@ export default function RootLayout({
         </a>
 
         <ThemeProvider>
-          {children}
-          <ProcessingHUD />
-          <CookieConsentBanner />
+          <ToastProvider>
+            {children}
+            <ProcessingHUD />
+            <CookieConsentBanner />
+          </ToastProvider>
         </ThemeProvider>
       </body>
     </html>

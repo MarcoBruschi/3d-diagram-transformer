@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { redis } from '@/lib/server/redis';
 import { checkPlanRateLimit } from '@/lib/server/ratelimit';
+import { logger } from '@/lib/server/logger';
 
 const SingleMetricSchema = z.object({
   diagramId: z.string().uuid(),
@@ -24,16 +26,24 @@ const IngestPayloadSchema = z.union([
 // POST /api/telemetry/ingest - Webhook receiver for Datadog, Prometheus, Grafana
 export async function POST(req: NextRequest) {
   try {
-    const apiKey =
+    const rawApiKey =
       req.headers.get('X-Telemetry-Key') ||
       req.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
 
-    if (!apiKey) {
+    if (!rawApiKey) {
       return NextResponse.json({ error: 'Missing X-Telemetry-Key header' }, { status: 401 });
     }
 
-    const source = await prisma.telemetrySource.findUnique({
-      where: { apiKey },
+    const keyHash = crypto.createHash('sha256').update(rawApiKey.trim()).digest('hex');
+
+    // Authenticate via hash lookup with backward-compatibility fallback
+    const source = await prisma.telemetrySource.findFirst({
+      where: {
+        OR: [
+          { apiKey: keyHash },
+          { apiKey: rawApiKey.trim() },
+        ],
+      },
       include: { organization: true },
     });
 
@@ -144,7 +154,7 @@ export async function POST(req: NextRequest) {
 
       await Promise.allSettled(broadcastPromises);
     } catch (err) {
-      console.warn('[Telemetry] Redis live broadcast error:', err);
+      logger.warn('[Telemetry] Redis live broadcast error', { service: 'telemetry' }, err);
     }
 
     return NextResponse.json({
@@ -156,7 +166,7 @@ export async function POST(req: NextRequest) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: (error as any).issues?.[0]?.message || 'Invalid metric payload' }, { status: 400 });
     }
-    console.error('[Telemetry Ingest Error]:', error);
+    logger.error('[Telemetry Ingest Error]', { service: 'telemetry' }, error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

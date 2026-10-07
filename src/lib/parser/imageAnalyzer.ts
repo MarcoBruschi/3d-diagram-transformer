@@ -3,6 +3,7 @@ import { inferNodeType } from './textParser';
 import { compute3DLayout } from '../layout/spatialLayout';
 import { sanitizeSVG } from '@/lib/security/sanitizer';
 import { GeminiApiKeyError } from '@/types/errors';
+import { getAiApiKey } from '@/store/useAiKeyStore';
 
 const MAX_IMAGE_FILE_SIZE = 10 * 1024 * 1024; // 10MB limit
 
@@ -85,13 +86,17 @@ export async function analyzeImageDiagram(file: File): Promise<Diagram> {
     reader.readAsDataURL(file);
   });
 
-  const userApiKey = typeof window !== 'undefined' ? localStorage.getItem('gemini_api_key') || '' : '';
+  const userApiKey = getAiApiKey();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (userApiKey) {
+    headers['X-Gemini-API-Key'] = userApiKey;
+  }
 
   let aiRes: Response;
   try {
     aiRes = await fetch('/api/ai/vision', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         imageBase64: base64Data,
         mimeType: file.type || 'image/png',

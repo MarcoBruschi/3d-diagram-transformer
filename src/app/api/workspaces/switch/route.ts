@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
-import { getAuthUser, generateAccessToken, generateRefreshToken } from '@/lib/server/auth';
+import { getAuthUser, generateAccessToken, generateRefreshToken, setRefreshTokenCookie } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,7 @@ const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 
 const SwitchWorkspaceSchema = z.object({
   workspaceId: z.string().min(1, 'ID do workspace é obrigatório'),
-});
+}).strict();
 
 // POST /api/workspaces/switch - Switch the user's active workspace and generate updated JWT token
 export async function POST(req: NextRequest) {
@@ -89,13 +89,7 @@ export async function POST(req: NextRequest) {
         accessToken,
       });
 
-      response.cookies.set('refreshToken', refreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: 30 * 24 * 60 * 60,
-      });
+      setRefreshTokenCookie(response, refreshToken, req);
 
       return response;
     }

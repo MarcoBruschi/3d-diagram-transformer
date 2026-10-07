@@ -11,9 +11,9 @@ services:
       # Internal network connections to postgres and redis services
       DATABASE_URL: "postgresql://${POSTGRES_USER:-diagram_user}:${POSTGRES_PASSWORD:-diagram_secret_password}@postgres:5432/${POSTGRES_DB:-diagram_db}?schema=public"
       REDIS_URL: "redis://:${REDIS_PASSWORD:-redis_secret_password}@redis:6379"
-      # JWT Secrets (defaults for instant local dev, override via .env for production)
-      JWT_SECRET: ${JWT_SECRET:-super-secure-3d-diagram-jwt-secret-min-32-chars}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-super-secure-refresh-secret-min-32-chars}
+      # JWT Secrets (passed from environment/.env, zero insecure fallbacks)
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       # Optional external integrations (passed from host .env if configured)
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}

@@ -134,7 +134,12 @@ try {
         if (times > 5) return null;
         return Math.min(times * 100, 1000);
       },
-      tls: isTls ? { rejectUnauthorized: false } : undefined,
+      // SEC-04: Strict TLS certificate validation in production (mitigates MitM)
+      tls: isTls
+        ? process.env.NODE_ENV === 'production'
+          ? { rejectUnauthorized: true }
+          : { rejectUnauthorized: false }
+        : undefined,
     });
 
     client.on('error', (err) => {

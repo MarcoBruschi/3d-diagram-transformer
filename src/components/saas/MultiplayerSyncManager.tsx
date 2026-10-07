@@ -155,11 +155,58 @@ export function MultiplayerSyncManager() {
       }
     };
 
-    pollSync();
-    const interval = setInterval(pollSync, 600);
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let isDisposed = false;
+
+    const scheduleNextPoll = (delay: number) => {
+      if (isDisposed) return;
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(async () => {
+        await pollSync();
+        if (isDisposed) return;
+
+        const isHidden = typeof document !== 'undefined' && document.hidden;
+        const currentPeers = useCollaborationStore.getState().peers;
+        const hasPendingMutation = Boolean(useDiagramStore.getState().pendingLocalMutation);
+
+        // FE-05: Polling Adaptativo
+        // 1. Aba oculta (document.hidden): 3000ms
+        // 2. Sem outros participantes na sala e sem mutações locais pendentes: 3000ms
+        // 3. Sala com múltiplos participantes ou mutação local ativa: 600ms
+        let nextDelay = 600;
+        if (isHidden) {
+          nextDelay = 3000;
+        } else if (currentPeers.length === 0 && !hasPendingMutation) {
+          nextDelay = 3000;
+        } else {
+          nextDelay = 600;
+        }
+
+        scheduleNextPoll(nextDelay);
+      }, delay);
+    };
+
+    const handleVisibilityChange = () => {
+      if (isDisposed) return;
+      if (typeof document !== 'undefined' && !document.hidden) {
+        // Ao retornar para a aba visível, sincroniza imediatamente
+        scheduleNextPoll(0);
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    // Primeiro disparo imediato
+    scheduleNextPoll(0);
 
     return () => {
-      clearInterval(interval);
+      isDisposed = true;
+      if (timeoutId) clearTimeout(timeoutId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       api.collaborate.leaveRoom(diagramId).catch(() => {});
     };
   }, [

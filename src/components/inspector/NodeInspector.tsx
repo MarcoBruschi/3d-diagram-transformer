@@ -9,6 +9,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { NODE_VISUALS, STATUS_VISUALS } from '@/lib/mappings/nodeTypes';
 import { diagramService } from '@/lib/services/diagramService';
 import { useThemeStore } from '@/store/useThemeStore';
+import { sanitizeDiagramText } from '@/lib/security/sanitizer';
 import {
   X,
   Cpu,
@@ -81,6 +82,15 @@ export function NodeInspector() {
   const statusConfig = STATUS_VISUALS[selectedNode.status] || STATUS_VISUALS.active;
   const pos3D = selectedNode.position3D || { x: 0, y: 0, z: 0 };
 
+  const safeName = sanitizeDiagramText(selectedNode.name);
+  const safeDescription = sanitizeDiagramText(selectedNode.description || 'System node');
+  const safeStereotype = selectedNode.properties?.stereotype
+    ? sanitizeDiagramText(String(selectedNode.properties.stereotype))
+    : '';
+  const safeBadgeLabel = sanitizeDiagramText(visual.badgeLabel);
+  const safeType = sanitizeDiagramText(selectedNode.type);
+  const safeLayer = selectedNode.layer ? sanitizeDiagramText(selectedNode.layer) : '';
+
   // Inbound and Outbound connections
   const inConnections = diagram.connections.filter((c) => c.target === selectedNode.id);
   const outConnections = diagram.connections.filter((c) => c.source === selectedNode.id);
@@ -112,7 +122,7 @@ export function NodeInspector() {
             {isMobileCollapsed ? (
               <>
                 <ChevronUp className="h-3 w-3" />
-                <span>Expandir Inspeção ({selectedNode.name})</span>
+                <span>Expandir Inspeção ({safeName})</span>
               </>
             ) : (
               <>
@@ -132,19 +142,19 @@ export function NodeInspector() {
                 style={{ backgroundColor: statusConfig.color }}
               />
               <span className="font-mono text-[10px] tracking-wider font-semibold uppercase" style={{ color: visual.color }}>
-                {visual.badgeLabel}
+                {safeBadgeLabel}
               </span>
-              {selectedNode.properties?.stereotype && (
+              {safeStereotype && (
                 <span className="font-mono text-[9px] text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800/40 rounded px-1">
-                  «{String(selectedNode.properties.stereotype)}»
+                  «{safeStereotype}»
                 </span>
               )}
               <span className="font-mono text-[9px] text-sky-700 dark:text-sky-400 bg-sky-100 dark:bg-sky-950/70 border border-sky-300 dark:border-sky-800/50 rounded px-1.5 py-0.2">
                 VISUALIZAÇÃO
               </span>
             </div>
-            <h2 className="mt-1 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">{selectedNode.name}</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{selectedNode.description || 'System node'}</p>
+            <h2 className="mt-1 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">{safeName}</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{safeDescription}</p>
           </div>
 
           <div className="flex items-center gap-1">
@@ -337,12 +347,12 @@ export function NodeInspector() {
                   <div className="space-y-1.5 text-slate-700 dark:text-slate-300 text-[11px]">
                     <div className="flex items-center justify-between py-0.5">
                       <span className="text-slate-500">Modelo 3D:</span>
-                      <span className="font-semibold text-sky-600 dark:text-sky-300">{visual.badgeLabel}</span>
+                      <span className="font-semibold text-sky-600 dark:text-sky-300">{safeBadgeLabel}</span>
                     </div>
                     <div className="flex items-center justify-between py-0.5 border-t border-slate-100 dark:border-[#1E273A]/60">
                       <span className="text-slate-500">Estereótipo UML:</span>
                       <span className="font-semibold text-amber-600 dark:text-amber-300">
-                        «{selectedNode.properties?.stereotype || selectedNode.type}»
+                        «{safeStereotype || safeType}»
                       </span>
                     </div>
                     <div className="flex items-center justify-between py-0.5 border-t border-slate-100 dark:border-[#1E273A]/60">
@@ -364,10 +374,10 @@ export function NodeInspector() {
                         {selectedNode.status}
                       </span>
                     </div>
-                    {selectedNode.layer && (
+                    {safeLayer && (
                       <div className="flex items-center justify-between py-0.5 border-t border-slate-100 dark:border-[#1E273A]/60">
                         <span className="text-slate-500">Camada Lógica:</span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200 uppercase">{selectedNode.layer}</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 uppercase">{safeLayer}</span>
                       </div>
                     )}
                   </div>
@@ -380,12 +390,16 @@ export function NodeInspector() {
                       Metadados & Atributos
                     </div>
                     <div className="space-y-1 text-slate-700 dark:text-slate-300 text-[11px]">
-                      {Object.entries(selectedNode.properties).map(([k, v]) => (
-                        <div key={k} className="flex items-center justify-between py-0.5">
-                          <span className="text-slate-500">{k}:</span>
-                          <span className="font-mono text-slate-800 dark:text-slate-200 truncate max-w-[180px]">{String(v)}</span>
-                        </div>
-                      ))}
+                      {Object.entries(selectedNode.properties).map(([k, v]) => {
+                        const safeKey = sanitizeDiagramText(k);
+                        const safeVal = typeof v === 'object' && v !== null ? JSON.stringify(v) : sanitizeDiagramText(String(v));
+                        return (
+                          <div key={k} className="flex items-center justify-between py-0.5">
+                            <span className="text-slate-500">{safeKey}:</span>
+                            <span className="font-mono text-slate-800 dark:text-slate-200 truncate max-w-[180px]">{safeVal}</span>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -493,6 +507,8 @@ export function NodeInspector() {
                 <div className="space-y-2">
                   {inConnections.map((conn) => {
                     const src = diagram.nodes.find((n) => n.id === conn.source);
+                    const safeSrcName = sanitizeDiagramText(src?.name || conn.source);
+                    const safeConnLabel = conn.label ? sanitizeDiagramText(conn.label) : '';
                     return (
                       <div
                         key={conn.id}
@@ -500,12 +516,12 @@ export function NodeInspector() {
                         className="cursor-pointer rounded-xl border border-slate-200 dark:border-[#1E273A] bg-white dark:bg-[#101520] p-3 hover:border-sky-500/50 hover:bg-sky-50/50 dark:hover:bg-[#161C2A] transition-all"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">{src?.name || conn.source}</span>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">{safeSrcName}</span>
                           <span className="rounded bg-sky-100 dark:bg-sky-950/60 px-1.5 py-0.5 text-[9px] uppercase font-bold text-sky-700 dark:text-sky-300">
                             {conn.type || 'SYNC'}
                           </span>
                         </div>
-                        {conn.label && <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{conn.label}</div>}
+                        {safeConnLabel && <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{safeConnLabel}</div>}
                       </div>
                     );
                   })}
@@ -521,6 +537,8 @@ export function NodeInspector() {
                 <div className="space-y-2">
                   {outConnections.map((conn) => {
                     const tgt = diagram.nodes.find((n) => n.id === conn.target);
+                    const safeTgtName = sanitizeDiagramText(tgt?.name || conn.target);
+                    const safeConnLabel = conn.label ? sanitizeDiagramText(conn.label) : '';
                     return (
                       <div
                         key={conn.id}
@@ -528,12 +546,12 @@ export function NodeInspector() {
                         className="cursor-pointer rounded-xl border border-slate-200 dark:border-[#1E273A] bg-white dark:bg-[#101520] p-3 hover:border-sky-500/50 hover:bg-sky-50/50 dark:hover:bg-[#161C2A] transition-all"
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200">{tgt?.name || conn.target}</span>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200">{safeTgtName}</span>
                           <span className="rounded bg-sky-100 dark:bg-sky-950/60 px-1.5 py-0.5 text-[9px] uppercase font-bold text-sky-700 dark:text-sky-300">
                             {conn.type || 'SYNC'}
                           </span>
                         </div>
-                        {conn.label && <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{conn.label}</div>}
+                        {safeConnLabel && <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">{safeConnLabel}</div>}
                       </div>
                     );
                   })}

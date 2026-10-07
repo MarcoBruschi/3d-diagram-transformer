@@ -1,24 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { prisma } from '@/lib/server/db';
-import { generateAccessToken, generateRefreshToken } from '@/lib/server/auth';
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  setRefreshTokenCookie,
+  isSecureCookie,
+  getTrustedAppOrigin,
+} from '@/lib/server/auth';
 import { redis } from '@/lib/server/redis';
+import { extractAndValidateInviteCode } from '@/lib/security/ssrf';
 
 export const dynamic = 'force-dynamic';
 
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
 
-function getAppOrigin(req: NextRequest): string {
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || (process.env.NEXT_PUBLIC_APP_URL ? new URL(process.env.NEXT_PUBLIC_APP_URL).host : new URL(req.url).host);
-  const proto = req.headers.get('x-forwarded-proto') || (process.env.NODE_ENV === 'production' ? 'https' : 'http');
-  return `${proto}://${host}`;
-}
-
 // GET /api/auth/google - Production-grade Google OAuth 2.0 flow & SSO handler
 export async function GET(req: NextRequest) {
   try {
-    const origin = getAppOrigin(req);
+    const origin = getTrustedAppOrigin(req);
     const { searchParams } = new URL(req.url);
     const code = searchParams.get('code');
     const stateParam = searchParams.get('state');
@@ -131,29 +132,38 @@ export async function GET(req: NextRequest) {
     let targetRole: 'admin' | 'editor' | 'viewer' = 'editor';
     const inviteCode = parsedState.invite || searchParams.get('invite');
     if (inviteCode) {
-      let rawInvite = inviteCode.trim();
-      try {
-        const cached = await redis.get(`workspace:invite:${rawInvite}`);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (parsed.role && ['admin', 'editor', 'viewer'].includes(parsed.role)) {
-            targetRole = parsed.role;
-          }
+      let rawInvite = extractAndValidateInviteCode(inviteCode);
+      if (!rawInvite) {
+        const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(inviteCode.trim());
+        if (isUuid) {
+          rawInvite = inviteCode.trim();
         }
-      } catch {}
-      const roleMatch = rawInvite.match(/^inv_(admin|editor|viewer)_/);
-      if (roleMatch) {
-        targetRole = roleMatch[1] as 'admin' | 'editor' | 'viewer';
       }
 
-      const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(rawInvite);
-      const inviteOrg = await prisma.organization.findFirst({
-        where: isUuid
-          ? { OR: [{ id: rawInvite }, { inviteToken: rawInvite }, { slug: rawInvite }] }
-          : { OR: [{ inviteToken: rawInvite }, { slug: rawInvite }] },
-      });
-      if (inviteOrg) {
-        targetOrgId = inviteOrg.id;
+      if (rawInvite) {
+        try {
+          const cached = await redis.get(`workspace:invite:${rawInvite}`);
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (parsed.role && ['admin', 'editor', 'viewer'].includes(parsed.role)) {
+              targetRole = parsed.role;
+            }
+          }
+        } catch {}
+        const roleMatch = rawInvite.match(/^inv_(admin|editor|viewer)_/);
+        if (roleMatch) {
+          targetRole = roleMatch[1] as 'admin' | 'editor' | 'viewer';
+        }
+
+        const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(rawInvite);
+        const inviteOrg = await prisma.organization.findFirst({
+          where: isUuid
+            ? { OR: [{ id: rawInvite }, { inviteToken: rawInvite }, { slug: rawInvite }] }
+            : { OR: [{ inviteToken: rawInvite }, { slug: rawInvite }] },
+        });
+        if (inviteOrg) {
+          targetOrgId = inviteOrg.id;
+        }
       }
     }
 
@@ -176,7 +186,7 @@ export async function GET(req: NextRequest) {
       const cleanName = googleEmail.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '-') || 'user';
       const randomSuffix = crypto.randomBytes(4).toString('hex');
       const orgSlug = `workspace-${cleanName}-${randomSuffix}`;
-      const inviteToken = 'inv_' + crypto.randomBytes(16).toString('hex');
+      const inviteToken = 'inv_' + crypto.randomBytes(12).toString('hex');
 
       // Always create the personal default workspace for the user
       const personalOrg = await prisma.organization.create({
@@ -299,25 +309,11 @@ export async function GET(req: NextRequest) {
     const response = NextResponse.redirect(redirectUrl);
 
     // Set session cookies
-    response.cookies.set('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60,
-    });
-
-    response.cookies.set('diag_refresh_token', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60,
-    });
+    setRefreshTokenCookie(response, refreshToken, req);
 
     response.cookies.set('accessToken', accessToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: isSecureCookie(req),
       sameSite: 'lax',
       path: '/',
       maxAge: 15 * 60,

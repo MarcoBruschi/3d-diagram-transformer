@@ -227,7 +227,7 @@ export function ScrollStorySection() {
             {/* Stepper Progress Bar */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                <span>PHASE 0{currentStep} // 06</span>
+                <span>{`PHASE 0${currentStep} // 06`}</span>
                 <span className="text-cyan-600 dark:text-cyan-400 font-semibold">
                   {currentStage.telemetryPass}
                 </span>

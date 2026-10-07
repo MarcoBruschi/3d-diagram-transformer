@@ -1,19 +1,68 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { StudioHeader } from '@/components/layout/StudioHeader';
-import { DiagramCanvas } from '@/components/three/Scene/DiagramCanvas';
-import { Diagram2DCanvas } from '@/components/diagram-2d/Diagram2DCanvas';
-import { ComparisonView } from '@/components/comparison/ComparisonView';
 import { FloatingToolbar } from '@/components/toolbar/FloatingToolbar';
 import { RadarMinimap } from '@/components/minimap/RadarMinimap';
 import { NodeInspector } from '@/components/inspector/NodeInspector';
 import { CommandPalette } from '@/components/palette/CommandPalette';
-import { VisualDiagramEditor } from '@/components/editor/VisualDiagramEditor';
 import { useDiagramStore } from '@/store/useDiagramStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { setAccessToken, api } from '@/lib/services/apiClient';
+
+const DiagramCanvas = dynamic(
+  () => import('@/components/three/Scene/DiagramCanvas').then((m) => m.DiagramCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center bg-slate-900 text-sky-400 font-mono text-xs">
+        <Loader2 className="h-6 w-6 animate-spin text-sky-500 mr-2" />
+        Carregando Viewport 3D...
+      </div>
+    ),
+  }
+);
+
+const Diagram2DCanvas = dynamic(
+  () => import('@/components/diagram-2d/Diagram2DCanvas').then((m) => m.Diagram2DCanvas),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center bg-slate-900 text-sky-400 font-mono text-xs">
+        <Loader2 className="h-6 w-6 animate-spin text-sky-500 mr-2" />
+        Carregando Diagrama 2D...
+      </div>
+    ),
+  }
+);
+
+const ComparisonView = dynamic(
+  () => import('@/components/comparison/ComparisonView').then((m) => m.ComparisonView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center bg-slate-900 text-sky-400 font-mono text-xs">
+        <Loader2 className="h-6 w-6 animate-spin text-sky-500 mr-2" />
+        Carregando Comparador 2D/3D...
+      </div>
+    ),
+  }
+);
+
+const VisualDiagramEditor = dynamic(
+  () => import('@/components/editor/VisualDiagramEditor').then((m) => m.VisualDiagramEditor),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center bg-slate-900 text-sky-400 font-mono text-xs">
+        <Loader2 className="h-6 w-6 animate-spin text-sky-500 mr-2" />
+        Carregando Visual Builder...
+      </div>
+    ),
+  }
+);
 
 import { LiveMonitoringHUD } from '@/components/saas/LiveMonitoringHUD';
 import { MultiplayerSyncManager } from '@/components/saas/MultiplayerSyncManager';
@@ -166,12 +215,33 @@ export default function StudioPage() {
     checkSession();
   }, [checkSession, setDiagram]);
 
-  // Global shortcut: Ctrl+S / Cmd+S to save to cloud
+  // Global shortcuts: Ctrl+S / Cmd+S (Save), Ctrl+Z / Cmd+Z (Undo), Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y (Redo)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement;
+      const isInput =
+        activeEl instanceof HTMLInputElement ||
+        activeEl instanceof HTMLTextAreaElement ||
+        activeEl?.getAttribute('contenteditable') === 'true';
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         useDiagramStore.getState().saveToCloud();
+        return;
+      }
+
+      if (isInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          useDiagramStore.getState().redo();
+        } else {
+          useDiagramStore.getState().undo();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        useDiagramStore.getState().redo();
       }
     };
     window.addEventListener('keydown', handleKeyDown);

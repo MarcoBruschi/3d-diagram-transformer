@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
-import { getAuthUser, generateAccessToken, generateRefreshToken } from '@/lib/server/auth';
+import { getAuthUser, generateAccessToken, generateRefreshToken, setRefreshTokenCookie } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
 import { redis } from '@/lib/server/redis';
 
@@ -12,7 +12,7 @@ const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 
 const CreateWorkspaceSchema = z.object({
   name: z.string().min(2, 'O nome deve ter pelo menos 2 caracteres').max(100),
-});
+}).strict();
 
 // GET /api/workspaces - List all workspaces user belongs to or has accessed
 export async function GET(req: NextRequest) {
@@ -256,13 +256,7 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      response.cookies.set('refreshToken', refreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        path: '/',
-        maxAge: 30 * 24 * 60 * 60,
-      });
+      setRefreshTokenCookie(response, refreshToken, req);
 
       return response;
     }
@@ -281,7 +275,7 @@ export async function POST(req: NextRequest) {
         .replace(/^-|-$/g, '') +
       '-' +
       crypto.randomBytes(3).toString('hex');
-    const inviteToken = 'inv_editor_' + crypto.randomBytes(16).toString('hex');
+    const inviteToken = 'inv_' + crypto.randomBytes(12).toString('hex');
 
     const result = await prisma.$transaction(async (tx) => {
       // Ensure user's existing personal workspace is preserved in OrganizationMember
@@ -400,13 +394,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
 
-    response.cookies.set('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60,
-    });
+    setRefreshTokenCookie(response, refreshToken, req);
 
     return response;
   } catch (error: any) {

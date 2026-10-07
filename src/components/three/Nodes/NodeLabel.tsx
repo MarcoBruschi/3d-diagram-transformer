@@ -5,6 +5,7 @@ import { Html } from '@react-three/drei';
 import { DiagramNode } from '@/types/diagram';
 import { NODE_VISUALS } from '@/lib/mappings/nodeTypes';
 import { useLayersStore } from '@/store/useLayersStore';
+import { sanitizeDiagramText } from '@/lib/security/sanitizer';
 
 interface NodeLabelProps {
   node: DiagramNode;
@@ -17,6 +18,8 @@ export function NodeLabel({ node, isHovered, isSelected }: NodeLabelProps) {
   if (!labelsVisible) return null;
 
   const visual = NODE_VISUALS[node.type] || NODE_VISUALS.generic;
+  const safeName = sanitizeDiagramText(node.name);
+  const safeBadgeLabel = sanitizeDiagramText(visual.badgeLabel);
 
   const statusColors = {
     active: 'bg-emerald-400',
@@ -54,11 +57,11 @@ export function NodeLabel({ node, isHovered, isSelected }: NodeLabelProps) {
       >
         <div className="flex items-center gap-1.5 max-w-full">
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusColors[node.status] || 'bg-emerald-400'}`} />
-          <span className="text-[11px] font-semibold tracking-wide text-slate-800 dark:text-slate-100 truncate">{node.name}</span>
+          <span className="text-[11px] font-semibold tracking-wide text-slate-800 dark:text-slate-100 truncate">{safeName}</span>
         </div>
 
         <div className="mt-0.5 flex items-center gap-1.5 text-[9px] text-slate-500 dark:text-slate-400 truncate">
-          <span style={{ color: visual.color }} className="font-semibold">{visual.badgeLabel}</span>
+          <span style={{ color: visual.color }} className="font-semibold">{safeBadgeLabel}</span>
           {node.metrics?.latency && (
             <>
               <span>•</span>

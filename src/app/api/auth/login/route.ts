@@ -1,22 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
-import { verifyPassword, generateAccessToken, generateRefreshToken } from '@/lib/server/auth';
+import { verifyPassword, generateAccessToken, generateRefreshToken, setRefreshTokenCookie } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
+import { extractAndValidateInviteCode, INVITE_CODE_REGEX } from '@/lib/security/ssrf';
+import { maskIp, sanitizeUserAgent } from '@/lib/server/audit';
 
 export const dynamic = 'force-dynamic';
 
 const LoginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1, 'Password is required'),
-  inviteCode: z.string().optional(),
-});
+  inviteCode: z.string().refine(
+    (val) => !val || INVITE_CODE_REGEX.test(val) || extractAndValidateInviteCode(val) !== null,
+    { message: 'Código de convite inválido. Deve ter entre 8 e 32 caracteres alfanuméricos.' }
+  ).optional(),
+}).strict();
 
 export async function POST(req: NextRequest) {
   try {
     const ip = req.headers.get('x-forwarded-for') || '127.0.0.1';
     const rateCheck = await checkRateLimit(ip, 'auth-login', 15, 60);
     if (!rateCheck.success) {
+      if ((rateCheck as any).isFailClosed) {
+        return NextResponse.json(
+          { error: 'Serviço de autenticação temporariamente indisponível. Tente novamente em instantes.' },
+          { status: 503 }
+        );
+      }
       return NextResponse.json(
         { error: 'Too many login attempts. Please wait before retrying.' },
         { status: 429 }
@@ -52,28 +63,24 @@ export async function POST(req: NextRequest) {
 
     // If an inviteCode was provided, switch existing user to that workspace
     if (validated.inviteCode) {
-      let rawCode = validated.inviteCode.trim();
-      if (rawCode.includes('invite=')) {
-        try {
-          const parsed = new URL(rawCode.startsWith('http') ? rawCode : `http://localhost/${rawCode}`);
-          rawCode = parsed.searchParams.get('invite') || rawCode;
-        } catch {}
-      }
-      const invitedOrg = await prisma.organization.findFirst({
-        where: { inviteToken: rawCode },
-      });
-
-      if (invitedOrg && invitedOrg.id !== user.organizationId) {
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            organizationId: invitedOrg.id,
-            role: 'editor',
-          },
+      const rawCode = extractAndValidateInviteCode(validated.inviteCode);
+      if (rawCode) {
+        const invitedOrg = await prisma.organization.findFirst({
+          where: { inviteToken: rawCode },
         });
-        activeOrgId = invitedOrg.id;
-        activeRole = 'editor';
-        targetOrg = invitedOrg;
+
+        if (invitedOrg && invitedOrg.id !== user.organizationId) {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              organizationId: invitedOrg.id,
+              role: 'editor',
+            },
+          });
+          activeOrgId = invitedOrg.id;
+          activeRole = 'editor';
+          targetOrg = invitedOrg;
+        }
       }
     }
 
@@ -87,14 +94,14 @@ export async function POST(req: NextRequest) {
     const accessToken = generateAccessToken(tokenPayload);
     const refreshToken = await generateRefreshToken(tokenPayload);
 
-    // Record login audit log asynchronously
+    // Record login audit log asynchronously (PII-masked)
     prisma.auditLog.create({
       data: {
         userId: user.id,
         orgId: user.organizationId,
         action: 'auth.login',
-        ipAddress: ip,
-        userAgent: req.headers.get('user-agent'),
+        ipAddress: maskIp(ip),
+        userAgent: sanitizeUserAgent(req.headers.get('user-agent')),
       },
     }).catch(() => {});
 
@@ -113,13 +120,7 @@ export async function POST(req: NextRequest) {
       accessToken,
     });
 
-    response.cookies.set('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60, // 30 days
-    });
+    setRefreshTokenCookie(response, refreshToken, req);
 
     return response;
   } catch (error: any) {

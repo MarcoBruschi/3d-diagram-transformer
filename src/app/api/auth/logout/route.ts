@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyRefreshToken, revokeSession, revokeAccessToken } from '@/lib/server/auth';
+import {
+  verifyRefreshToken,
+  revokeSession,
+  revokeAccessToken,
+  clearRefreshTokenCookie,
+  isSecureCookie,
+} from '@/lib/server/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,23 +35,14 @@ export async function POST(req: NextRequest) {
   }
 
   const response = NextResponse.json({ success: true, message: 'Logged out successfully' });
-  response.cookies.set('refreshToken', '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 0,
-  });
-  response.cookies.set('diag_refresh_token', '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 0,
-  });
+
+  // Standardized refresh token cookie clearing (path: '/api/auth' and legacy '/')
+  clearRefreshTokenCookie(response, req);
+
+  // Clear access token cookie
   response.cookies.set('accessToken', '', {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecureCookie(req),
     sameSite: 'lax',
     path: '/',
     maxAge: 0,

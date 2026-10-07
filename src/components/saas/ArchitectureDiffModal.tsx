@@ -6,6 +6,7 @@ import { useDiagramStore } from '@/store/useDiagramStore';
 import { useSaaSModalsStore } from '@/store/useSaaSModalsStore';
 import { useFeatureGating } from '@/hooks/useFeatureGating';
 import { api } from '@/lib/services/apiClient';
+import { sanitizeDiagramText } from '@/lib/security/sanitizer';
 import {
   X,
   GitCompare,
@@ -295,10 +296,10 @@ export function ArchitectureDiffModal() {
                       <PlusCircle className="h-4 w-4 text-emerald-500 mt-0.5 shrink-0" />
                       <div>
                         <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                          Nó 3D: {item.name || item.id}
+                          Nó 3D: {sanitizeDiagramText(item.name || item.id)}
                         </h5>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          {item.description || `Componente do tipo «${item.type || 'serviço'}» inserido na topologia.`}
+                          {sanitizeDiagramText(item.description || `Componente do tipo «${item.type || 'serviço'}» inserido na topologia.`)}
                         </p>
                       </div>
                     </div>
@@ -317,10 +318,10 @@ export function ArchitectureDiffModal() {
                       <MinusCircle className="h-4 w-4 text-rose-500 mt-0.5 shrink-0" />
                       <div>
                         <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                          Nó 3D: {item.name || item.id}
+                          Nó 3D: {sanitizeDiagramText(item.name || item.id)}
                         </h5>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          Componente removido da topologia na versão atual.
+                          {sanitizeDiagramText(item.description || 'Componente removido da topologia na versão atual.')}
                         </p>
                       </div>
                     </div>
@@ -339,10 +340,10 @@ export function ArchitectureDiffModal() {
                       <Edit className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
                       <div>
                         <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                          Nó 3D: {item.to?.name || item.name || 'Componente'}
+                          Nó 3D: {sanitizeDiagramText(item.to?.name || item.name || 'Componente')}
                         </h5>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          Propriedades ou metadados de rede atualizados.
+                          {sanitizeDiagramText(item.description || 'Propriedades ou metadados de rede atualizados.')}
                         </p>
                       </div>
                     </div>

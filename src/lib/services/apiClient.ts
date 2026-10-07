@@ -3,6 +3,9 @@
  * Covers Tier 1 (Core SaaS) and Tier 2 (Competitive Differentiators)
  */
 
+import { getAiApiKey } from '@/store/useAiKeyStore';
+import { toast, formatUserErrorMessage } from '@/components/ui/Toast';
+
 let cachedAccessToken: string | null = null;
 
 export function setAccessToken(token: string | null) {
@@ -70,6 +73,11 @@ async function request<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
+  const aiKey = getAiApiKey();
+  if (aiKey && !headers.has('X-Gemini-API-Key')) {
+    headers.set('X-Gemini-API-Key', aiKey);
+  }
+
   const res = await fetch(endpoint, {
     ...options,
     headers,
@@ -94,8 +102,21 @@ async function request<T>(
 
   if (!res.ok) {
     const errorBody = await res.json().catch(() => ({}));
-    const err: any = new Error(errorBody.error || errorBody.message || `HTTP ${res.status}`);
+
+    // Intercept 429 rate limit to show live countdown toast
+    if (res.status === 429) {
+      const retryHeader = res.headers.get('Retry-After');
+      const retrySeconds = errorBody.retryAfter || (retryHeader ? parseInt(retryHeader, 10) : 30) || 30;
+      toast.rateLimit(retrySeconds);
+    } else if (res.status === 503) {
+      toast.warning('Serviço temporariamente indisponível. Tente novamente em instantes.');
+    }
+
+    const rawError = errorBody.error || errorBody.message || `HTTP ${res.status}`;
+    const sanitizedMsg = formatUserErrorMessage(rawError);
+    const err: any = new Error(sanitizedMsg);
     err.status = res.status;
+    err.data = errorBody;
     throw err;
   }
 
@@ -105,6 +126,16 @@ async function request<T>(
 export const api = {
   // Tier 1.1: Auth & Multi-Tenancy
   auth: {
+    forgotPassword: (email: string) =>
+      request<{ success: boolean; message: string }>('/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+    resetPassword: (data: { token: string; newPassword: string }) =>
+      request<{ success: boolean; message: string }>('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
     register: (data: { email: string; password: string; name: string; orgName?: string; inviteCode?: string }) =>
       request<{ success: boolean; user: any; accessToken: string }>('/api/auth/register', {
         method: 'POST',

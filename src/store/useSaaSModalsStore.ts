@@ -19,7 +19,8 @@ export type SaaSModalType =
   | 'monitoring'
   | 'comments'
   | 'openDiagram'
-  | 'team';
+  | 'team'
+  | 'aiKey';
 
 interface SaaSModalsStore {
   activeModal: SaaSModalType | null;

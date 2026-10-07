@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
-import { getAuthUser, generateAccessToken, generateRefreshToken } from '@/lib/server/auth';
+import { getAuthUser, generateAccessToken, generateRefreshToken, setRefreshTokenCookie } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
 import { redis } from '@/lib/server/redis';
+import { extractAndValidateInviteCode, INVITE_CODE_REGEX } from '@/lib/security/ssrf';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,7 @@ const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 
 const JoinWorkspaceSchema = z.object({
   inviteCode: z.string().min(1, 'Código, slug ou link de convite é obrigatório'),
-});
+}).strict();
 
 // POST /api/workspaces/join - Join an existing organization/workspace using inviteCode, slug or id
 export async function POST(req: NextRequest) {
@@ -30,43 +31,26 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const validated = JoinWorkspaceSchema.parse(body);
 
-    // Sanitize inviteCode: handle full URL, query params (invite/join/code), or raw slug/ID
-    let rawCode = validated.inviteCode.trim();
+    // Extract and validate inviteCode using strict regex: ^[a-zA-Z0-9_-]{8,32}$
+    let rawCode = extractAndValidateInviteCode(validated.inviteCode);
 
-    if (rawCode.includes('http://') || rawCode.includes('https://') || rawCode.includes('?') || rawCode.includes('/')) {
-      try {
-        const urlToParse = rawCode.startsWith('http://') || rawCode.startsWith('https://')
-          ? rawCode
-          : `http://localhost/${rawCode.replace(/^\/+/, '')}`;
-        const parsedUrl = new URL(urlToParse);
-        const paramCode =
-          parsedUrl.searchParams.get('invite') ||
-          parsedUrl.searchParams.get('join') ||
-          parsedUrl.searchParams.get('code') ||
-          parsedUrl.searchParams.get('workspace') ||
-          parsedUrl.searchParams.get('token');
-
-        if (paramCode) {
-          rawCode = paramCode.trim();
-        } else {
-          // Fallback to last path segment (e.g. /workspaces/join/team-slug -> team-slug)
-          const segments = parsedUrl.pathname.split('/').filter(Boolean);
-          const lastSeg = segments[segments.length - 1];
-          if (lastSeg && !['join', 'workspaces', 'api'].includes(lastSeg.toLowerCase())) {
-            rawCode = decodeURIComponent(lastSeg).trim();
-          }
-        }
-      } catch {}
-    } else if (rawCode.includes('=')) {
-      const match = rawCode.match(/(?:invite|join|code|workspace|token)=([^&]+)/);
-      if (match) {
-        rawCode = decodeURIComponent(match[1]).trim();
+    // Fallback: Check if the input is a valid workspace UUID
+    if (!rawCode) {
+      let trimmed = validated.inviteCode.trim();
+      if (trimmed.includes('/') || trimmed.includes('?')) {
+        try {
+          const u = new URL(trimmed.startsWith('http') ? trimmed : `http://localhost/${trimmed.replace(/^\/+/, '')}`);
+          trimmed = u.searchParams.get('invite') || u.pathname.split('/').filter(Boolean).pop() || '';
+        } catch {}
+      }
+      if (UUID_REGEX.test(trimmed)) {
+        rawCode = trimmed;
       }
     }
 
-    if (!rawCode) {
+    if (!rawCode || (!INVITE_CODE_REGEX.test(rawCode) && !UUID_REGEX.test(rawCode))) {
       return NextResponse.json(
-        { error: 'Código de convite, slug ou ID inválido.' },
+        { error: 'Código de convite inválido. Deve ter entre 8 e 32 caracteres alfanuméricos.' },
         { status: 400 }
       );
     }
@@ -244,13 +228,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Set refresh token cookie
-    response.cookies.set('refreshToken', newRefreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60,
-    });
+    setRefreshTokenCookie(response, newRefreshToken, req);
 
     return response;
   } catch (error: any) {

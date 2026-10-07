@@ -12,6 +12,7 @@ import { api } from '@/lib/services/apiClient';
 import { PRESET_DIAGRAMS } from '@/data/presets';
 import { UploadModal } from '../upload/UploadModal';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { useAiKeyStore } from '@/store/useAiKeyStore';
 import {
   Box,
   ChevronDown,
@@ -101,6 +102,10 @@ export function StudioHeader() {
   const setDiagram = useDiagramStore((s) => s.setDiagram);
   const backendDiagramId = useDiagramStore((s) => s.backendDiagramId);
   const activeModal = useSaaSModalsStore((s) => s.activeModal);
+  const aiApiKey = useAiKeyStore((s) => s.apiKey);
+  const getMaskedKey = useAiKeyStore((s) => s.getMaskedKey);
+  const hasAiKey = Boolean(aiApiKey.trim());
+  const maskedAiKey = getMaskedKey();
 
   const headerRef = React.useRef<HTMLElement>(null);
   const [openDropdown, setOpenDropdown] = useState<'presets' | 'workspace' | 'user' | 'peers' | null>(null);
@@ -1104,6 +1109,22 @@ export function StudioHeader() {
                 <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-pulse" />
               </button>
 
+              {/* AI Key Configuration (BYOK) */}
+              <button
+                onClick={() => openModal('aiKey')}
+                className={`hidden md:flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all ${
+                  hasAiKey
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
+                    : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
+                }`}
+                title={hasAiKey ? `Chave Gemini Ativa: ${maskedAiKey}` : 'Configurar Chave Google AI Studio (Gemini Flash)'}
+                aria-label={hasAiKey ? 'Chave Gemini Ativa' : 'Configurar Chave Gemini'}
+              >
+                <Key className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden xl:inline">IA: {hasAiKey ? 'Ativa' : 'Sem Chave'}</span>
+                <span className={`h-1.5 w-1.5 rounded-full ${hasAiKey ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+              </button>
+
               {/* Mobile Hamburger Menu Trigger */}
               <button
                 onClick={() => setShowMobileActionsMenu(true)}
@@ -1570,6 +1591,30 @@ export function StudioHeader() {
                     <ThemeToggle showLabel={false} />
                   </div>
                 </div>
+
+                {/* AI Key Status Button (Mobile) */}
+                <button
+                  onClick={() => {
+                    setShowMobileActionsMenu(false);
+                    openModal('aiKey');
+                  }}
+                  className={`w-full flex items-center justify-between p-3 rounded-2xl border text-xs font-bold min-h-[48px] ${
+                    hasAiKey
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Key className="h-4 w-4 text-amber-500 shrink-0" />
+                    <div className="text-left">
+                      <div className="text-xs font-semibold">Chave de IA (BYOK)</div>
+                      <div className="text-[10px] opacity-75 font-mono">{hasAiKey ? maskedAiKey : 'Google AI Studio'}</div>
+                    </div>
+                  </div>
+                  <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase ${hasAiKey ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/20 text-amber-600 dark:text-amber-400'}`}>
+                    {hasAiKey ? 'Ativa' : 'Configurar'}
+                  </span>
+                </button>
 
                 {/* 5. Advanced 3D & Spatial SaaS Capabilities */}
                 <div className="pt-2 border-t border-slate-200 dark:border-slate-800">

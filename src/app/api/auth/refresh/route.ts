@@ -1,11 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyRefreshToken, generateAccessToken, generateRefreshToken, revokeSession } from '@/lib/server/auth';
+import {
+  verifyRefreshToken,
+  generateAccessToken,
+  generateRefreshToken,
+  revokeSession,
+  setRefreshTokenCookie,
+  isSecureCookie,
+} from '@/lib/server/auth';
+import { checkRateLimit } from '@/lib/server/ratelimit';
 import { prisma } from '@/lib/server/db';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = req.headers.get('x-forwarded-for') || '127.0.0.1';
+    const rateCheck = await checkRateLimit(ip, 'auth-refresh', 60, 60);
+    if (!rateCheck.success) {
+      if ((rateCheck as any).isFailClosed) {
+        return NextResponse.json(
+          { error: 'Serviço de autenticação temporariamente indisponível. Tente novamente em instantes.' },
+          { status: 503 }
+        );
+      }
+      return NextResponse.json({ error: 'Too many refresh attempts' }, { status: 429 });
+    }
+
     const refreshToken =
       req.cookies.get('refreshToken')?.value ||
       req.cookies.get('diag_refresh_token')?.value;
@@ -48,25 +68,11 @@ export async function POST(req: NextRequest) {
       accessToken: newAccessToken,
     });
 
-    response.cookies.set('refreshToken', newRefreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60,
-    });
-
-    response.cookies.set('diag_refresh_token', newRefreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60,
-    });
+    setRefreshTokenCookie(response, newRefreshToken, req);
 
     response.cookies.set('accessToken', newAccessToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: isSecureCookie(req),
       sameSite: 'lax',
       path: '/',
       maxAge: 15 * 60,

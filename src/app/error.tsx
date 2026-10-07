@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { formatUserErrorMessage } from '@/components/ui/Toast';
 
 export default function Error({
   error,
@@ -13,6 +14,8 @@ export default function Error({
     console.error('[App Error Boundary Caught]:', error);
   }, [error]);
 
+  const displayMessage = formatUserErrorMessage(error);
+
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-900 text-white font-sans text-center select-none">
       <div className="max-w-md p-8 rounded-2xl bg-slate-800/90 border border-slate-700 shadow-2xl backdrop-blur-md">
@@ -21,7 +24,7 @@ export default function Error({
         </div>
         <h2 className="text-xl font-bold mb-2 text-white">Algo deu errado</h2>
         <p className="text-sm text-slate-400 mb-6 leading-relaxed">
-          {error?.message || 'Ocorreu um erro inesperado ao carregar este componente.'}
+          {displayMessage}
         </p>
         <div className="flex items-center justify-center gap-3">
           <button

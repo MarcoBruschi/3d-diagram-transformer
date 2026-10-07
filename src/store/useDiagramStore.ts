@@ -9,6 +9,18 @@ import { saveDraftOffline } from '@/lib/storage/offlineDiagramStorage';
 
 export type SaveStatus = 'saved' | 'saving' | 'unsaved';
 
+const MAX_HISTORY = 30;
+
+function pushHistory(diagram: Diagram, past: Diagram[]): { past: Diagram[]; future: Diagram[]; canUndo: boolean; canRedo: boolean } {
+  const newPast = [...past, diagram].slice(-MAX_HISTORY);
+  return {
+    past: newPast,
+    future: [],
+    canUndo: true,
+    canRedo: false,
+  };
+}
+
 let autoSaveTimer: NodeJS.Timeout | null = null;
 
 interface DiagramStoreState {
@@ -21,6 +33,15 @@ interface DiagramStoreState {
   filterStatus: 'all' | 'healthy' | 'warning' | 'error';
   searchQuery: string;
   connectingSourceId: string | null;
+
+  // History & Undo / Redo
+  past: Diagram[];
+  future: Diagram[];
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
+  rollbackMutation: () => void;
 
   // Real-world AR Mode
   isARActive: boolean;
@@ -87,6 +108,13 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
   filterStatus: 'all',
   searchQuery: '',
   connectingSourceId: null,
+
+  // History & Undo / Redo
+  past: [],
+  future: [],
+  canUndo: false,
+  canRedo: false,
+
   isARActive: false,
   setIsARActive: (active) => set({ isARActive: active }),
 
@@ -182,9 +210,70 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       backendDiagramId: isValidUuid ? backendId : null,
       saveStatus: 'saved',
       lastSavedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      past: [],
+      future: [],
+      canUndo: false,
+      canRedo: false,
     });
     // Automatically center and frame camera to the new diagram
     useCameraStore.getState().resetToDiagram(laidOut.nodes);
+  },
+
+  undo: () => {
+    const { past, future, diagram } = get();
+    if (past.length === 0) return;
+    const previous = past[past.length - 1];
+    const newPast = past.slice(0, past.length - 1);
+    const newFuture = [diagram, ...future].slice(0, MAX_HISTORY);
+    set({
+      diagram: previous,
+      past: newPast,
+      future: newFuture,
+      canUndo: newPast.length > 0,
+      canRedo: true,
+      pendingLocalMutation: {
+        nodes: previous.nodes,
+        connections: previous.connections,
+        version: Date.now(),
+        lastModifiedBy: useAuthStore.getState().user?.id,
+      },
+    });
+    get().scheduleAutoSave();
+  },
+
+  redo: () => {
+    const { past, future, diagram } = get();
+    if (future.length === 0) return;
+    const next = future[0];
+    const newFuture = future.slice(1);
+    const newPast = [...past, diagram].slice(-MAX_HISTORY);
+    set({
+      diagram: next,
+      past: newPast,
+      future: newFuture,
+      canUndo: true,
+      canRedo: newFuture.length > 0,
+      pendingLocalMutation: {
+        nodes: next.nodes,
+        connections: next.connections,
+        version: Date.now(),
+        lastModifiedBy: useAuthStore.getState().user?.id,
+      },
+    });
+    get().scheduleAutoSave();
+  },
+
+  rollbackMutation: () => {
+    const { past } = get();
+    if (past.length === 0) return;
+    const previous = past[past.length - 1];
+    const newPast = past.slice(0, past.length - 1);
+    set({
+      diagram: previous,
+      past: newPast,
+      canUndo: newPast.length > 0,
+      saveStatus: 'unsaved',
+    });
   },
 
   selectNode: (id) =>
@@ -207,7 +296,11 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       return;
     }
     const isSmallScreen = typeof window !== 'undefined' && window.innerWidth < 768;
-    const targetMode = isSmallScreen && (mode === 'editor' || mode === '2d' || mode === 'split') ? '3d' : mode;
+    // On small mobile screens, split and editor views are crowded; fall back to 2D for lightweight viewing
+    let targetMode = mode;
+    if (isSmallScreen && (mode === 'editor' || mode === 'split')) {
+      targetMode = '2d';
+    }
     set({ viewMode: targetMode, connectingSourceId: null });
   },
   setFilterStatus: (filter) => set({ filterStatus: filter }),
@@ -224,6 +317,10 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       backendDiagramId: null,
       saveStatus: 'saved',
       lastSavedAt: null,
+      past: [],
+      future: [],
+      canUndo: false,
+      canRedo: false,
     });
     // Automatically center and frame camera to the new preset
     useCameraStore.getState().resetToDiagram(laidOut.nodes);
@@ -258,6 +355,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
         nodes: [...state.diagram.nodes, node],
       });
       return {
+        ...pushHistory(state.diagram, state.past),
         diagram: updatedDiagram,
         selectedNodeId: node.id,
         pendingLocalMutation: {
@@ -286,6 +384,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
         connections: updatedConnections,
       };
       return {
+        ...pushHistory(state.diagram, state.past),
         diagram: updatedDiagram,
         selectedNodeId: state.selectedNodeId === id ? null : state.selectedNodeId,
         pendingLocalMutation: {
@@ -308,6 +407,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
         n.id === id ? { ...n, ...updates } : n
       );
       return {
+        ...pushHistory(state.diagram, state.past),
         diagram: {
           ...state.diagram,
           nodes: updatedNodes,
@@ -332,6 +432,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
         n.id === id ? { ...n, position2D: pos } : n
       );
       return {
+        ...pushHistory(state.diagram, state.past),
         diagram: {
           ...state.diagram,
           nodes: updatedNodes,
@@ -563,6 +664,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
         n.id === id ? { ...n, position3D: pos } : n
       );
       return {
+        ...pushHistory(state.diagram, state.past),
         diagram: {
           ...state.diagram,
           nodes: updatedNodes,
@@ -595,6 +697,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       added = true;
       const updatedConnections = [...state.diagram.connections, conn];
       return {
+        ...pushHistory(state.diagram, state.past),
         diagram: {
           ...state.diagram,
           connections: updatedConnections,
@@ -616,6 +719,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
     set((state) => {
       const updatedConnections = state.diagram.connections.filter((c) => c.id !== id);
       return {
+        ...pushHistory(state.diagram, state.past),
         diagram: {
           ...state.diagram,
           connections: updatedConnections,
@@ -641,6 +745,7 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
         c.id === id ? { ...c, ...updates } : c
       );
       return {
+        ...pushHistory(state.diagram, state.past),
         diagram: {
           ...state.diagram,
           connections: updatedConnections,
@@ -658,7 +763,8 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
 
   clearDiagram: () => {
     if (!useAuthStore.getState().isAuthenticated) return;
-    set({
+    set((state) => ({
+      ...pushHistory(state.diagram, state.past),
       diagram: {
         id: `custom-${Date.now()}`,
         name: 'New Architecture Canvas',
@@ -672,6 +778,6 @@ export const useDiagramStore = create<DiagramStoreState>((set, get) => ({
       selectedNodeId: null,
       backendDiagramId: null,
       saveStatus: 'unsaved',
-    });
+    }));
   },
 }));

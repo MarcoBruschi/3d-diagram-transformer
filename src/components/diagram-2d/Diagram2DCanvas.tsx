@@ -6,6 +6,7 @@ import { NODE_VISUALS } from '@/lib/mappings/nodeTypes';
 import { useLayersStore } from '@/store/useLayersStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { sanitizeDiagramText } from '@/lib/security/sanitizer';
 
 export function Diagram2DCanvas() {
   const diagram = useDiagramStore((s) => s.diagram);
@@ -201,7 +202,7 @@ export function Diagram2DCanvas() {
                     textAnchor="middle"
                     className="select-none pointer-events-none"
                   >
-                    {conn.label}
+                    {sanitizeDiagramText(conn.label)}
                   </text>
                 )}
               </g>
@@ -213,6 +214,8 @@ export function Diagram2DCanvas() {
           const visual = NODE_VISUALS[node.type] || NODE_VISUALS.generic;
           const isSelected = selectedNodeId === node.id;
           const isHovered = hoveredNodeId === node.id;
+          const safeNodeName = sanitizeDiagramText(node.name);
+          const safeBadgeLabel = sanitizeDiagramText(visual.badgeLabel);
 
           const { x = 200, y = 100 } = node.position2D || {};
           const width = 160;
@@ -293,7 +296,7 @@ export function Diagram2DCanvas() {
                 fontWeight="600"
                 fontFamily="system-ui, sans-serif"
               >
-                {node.name.length > 16 ? node.name.slice(0, 15) + '…' : node.name}
+                {safeNodeName.length > 16 ? safeNodeName.slice(0, 15) + '…' : safeNodeName}
               </text>
 
               {/* Type Badge */}
@@ -305,7 +308,7 @@ export function Diagram2DCanvas() {
                 fontFamily="monospace"
                 fontWeight="500"
               >
-                {visual.badgeLabel}
+                {safeBadgeLabel}
               </text>
 
               {/* Micro Metrics Line */}

@@ -7,6 +7,7 @@ import { useDiagramStore } from '@/store/useDiagramStore';
 import { useSaaSModalsStore } from '@/store/useSaaSModalsStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { api } from '@/lib/services/apiClient';
+import { sanitizeDiagramText } from '@/lib/security/sanitizer';
 import {
   X,
   MessageSquare,
@@ -84,7 +85,7 @@ export function NodeCommentsModal() {
                   </span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-xs">
-                  Discussão técnica sobre: <strong>{targetNode.name}</strong>
+                  Discussão técnica sobre: <strong>{sanitizeDiagramText(targetNode.name)}</strong>
                 </p>
               </div>
             </div>
@@ -118,8 +119,8 @@ export function NodeCommentsModal() {
                         {c.authorName.charAt(0)}
                       </div>
                       <div>
-                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{c.authorName}</span>
-                        <span className="text-[10px] text-slate-400 ml-1.5 font-normal">({c.authorRole})</span>
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">{sanitizeDiagramText(c.authorName)}</span>
+                        <span className="text-[10px] text-slate-400 ml-1.5 font-normal">({sanitizeDiagramText(c.authorRole)})</span>
                       </div>
                     </div>
 
@@ -137,7 +138,7 @@ export function NodeCommentsModal() {
                   </div>
 
                   <p className="text-xs text-slate-700 dark:text-slate-300 pl-8 leading-relaxed whitespace-pre-wrap">
-                    {c.content}
+                    {sanitizeDiagramText(c.content)}
                   </p>
                   <span className="text-[9px] text-slate-400 pl-8 block mt-1">{c.createdAt}</span>
                 </div>

@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/server/auth';
-import { checkRateLimit, checkPlanRateLimit } from '@/lib/server/ratelimit';
+import { checkRateLimit, checkPlanRateLimit, getClientIp, checkByokRateLimit } from '@/lib/server/ratelimit';
 import { hashContent, getCachedGeminiAnalysis, setCachedGeminiAnalysis } from '@/lib/server/cache';
+import { callGeminiVisionOrText } from '@/lib/server/geminiClient';
+import { extractGeminiApiKey, missingGeminiKeyResponse, GeminiApiKeySchema } from '@/lib/server/geminiAuth';
+import { checkAiSpendingCap } from '@/lib/server/spendingCap';
+import { redactSensitiveString } from '@/lib/server/logger';
 import { z } from 'zod';
 
 const ALLOWED_MIME_TYPES = [
@@ -17,7 +21,7 @@ const VisionRequestSchema = z.object({
   imageBase64: z.string().min(10).max(14 * 1024 * 1024), // Max ~10MB decoded binary
   mimeType: z.enum(ALLOWED_MIME_TYPES).default('image/png'),
   fileName: z.string().max(255).optional(),
-  userApiKey: z.string().max(255).optional(),
+  userApiKey: GeminiApiKeySchema.optional(),
 });
 
 // Strict response output validation (defends against JSON prototype pollution and malformed LLM hallucinations)
@@ -114,18 +118,41 @@ function parseGoogleApiError(status: number, errorText: string): { code: string;
   };
 }
 
-    // Regra de Ouro: Nunca usar NEXT_PUBLIC_ para API Keys de IA
-    const apiKey = userApiKey || process.env.GEMINI_API_KEY;
+    // Unified Gemini BYOK Key Extraction: Header X-Gemini-API-Key > Body userApiKey > Server Env
+    const { apiKey, isByok } = extractGeminiApiKey(req, validatedBody);
 
     if (!apiKey) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: 'MISSING_GEMINI_KEY',
-          message: 'Chave da Google Gemini API ausente. A interpretação visual de diagramas requer uma chave válida da API do Google.',
-        },
-        { status: 401 }
+      return missingGeminiKeyResponse(
+        'Chave da Google Gemini API ausente. Forneça sua chave própria no cabeçalho X-Gemini-API-Key ou configure a variável GEMINI_API_KEY no servidor.'
       );
+    }
+
+    // SEC-04: Atomic IP rate limit for BYOK requests to prevent proxy flooding
+    const clientIp = getClientIp(req);
+    if (isByok) {
+      const byokRate = await checkByokRateLimit(clientIp, 30, 60);
+      if (!byokRate.success) {
+        return NextResponse.json(
+          { error: 'Limite de requisições de IA por IP excedido para chave BYOK. Aguarde um minuto.' },
+          { status: 429 }
+        );
+      }
+    }
+
+    // Budget Spending Cap check (BYOK users are exempt from SaaS platform caps)
+    if (authUser && !isByok) {
+      const budgetCheck = await checkAiSpendingCap(authUser.organizationId, 3, isByok);
+      if (!budgetCheck.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'AI_BUDGET_EXCEEDED',
+            error: budgetCheck.message,
+            message: budgetCheck.message,
+          },
+          { status: 402 }
+        );
+      }
     }
 
     // Clean base64 string
@@ -179,74 +206,22 @@ Return ONLY a valid JSON object matching this schema without markdown code block
   ]
 }`;
 
-    // Use active gemini-2.5-flash model
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-
-    const response = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
+    // Execute Gemini analysis through robust client with timeout, retry backoff, and circuit breaker
+    const geminiResult = await callGeminiVisionOrText({
+      apiKey,
+      systemPrompt,
+      userPrompt: `Extract the complete technical architecture graph from this diagram image ${fileName ? `(file: ${fileName})` : ''}`,
+      inlineData: {
+        mimeType: cleanMime,
+        data: cleanBase64,
       },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: systemPrompt },
-              {
-                inline_data: {
-                  mime_type: cleanMime,
-                  data: cleanBase64,
-                },
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          response_mime_type: 'application/json',
-        },
-      }),
+      orgId: authUser?.organizationId,
+      userId: authUser?.userId,
+      timeoutMs: 25000,
+      isByok,
     });
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.warn('Gemini Vision API error:', response.status, errorText);
-      const errDetails = parseGoogleApiError(response.status, errorText);
-      return NextResponse.json(
-        {
-          success: false,
-          code: errDetails.code,
-          message: errDetails.message,
-          error: errorText,
-        },
-        { status: errDetails.httpStatus }
-      );
-    }
-
-    const data = await response.json();
-    const candidateText =
-      data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
-    if (!candidateText) {
-      return NextResponse.json(
-        {
-          success: false,
-          code: 'MODEL_ERROR',
-          message: 'A Google Gemini Vision API retornou uma resposta vazia para a imagem fornecida.',
-        },
-        { status: 502 }
-      );
-    }
-
-    // Clean JSON if needed
-    const cleanedJsonStr = candidateText
-      .replace(/^```json\s*/i, '')
-      .replace(/```\s*$/i, '')
-      .trim();
-
-    const rawParsed = JSON.parse(cleanedJsonStr);
-    const parsedArchitecture = GeminiVisionOutputSchema.parse(rawParsed);
+    const parsedArchitecture = GeminiVisionOutputSchema.parse(geminiResult.data);
 
     // 3. Cache the validated analysis in Redis (1 hour TTL)
     await setCachedGeminiAnalysis(imageHash, parsedArchitecture, 3600);
@@ -255,6 +230,7 @@ Return ONLY a valid JSON object matching this schema without markdown code block
       success: true,
       engine: 'gemini-2.5-flash-vision',
       data: parsedArchitecture,
+      usage: geminiResult.usage,
     });
   } catch (error: any) {
     if (error instanceof z.ZodError) {
@@ -269,12 +245,12 @@ Return ONLY a valid JSON object matching this schema without markdown code block
         { status: 400 }
       );
     }
-    console.warn('Error in AI Vision Route:', error);
+    console.warn('Error in AI Vision Route:', redactSensitiveString(error?.message || String(error)));
     return NextResponse.json(
       {
         success: false,
         code: 'UNKNOWN_ERROR',
-        message: error.message || 'Erro interno no processamento visual de arquitetura.',
+        message: redactSensitiveString(error.message) || 'Erro interno no processamento visual de arquitetura.',
       },
       { status: 500 }
     );

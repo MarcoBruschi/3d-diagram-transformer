@@ -1,29 +1,88 @@
 /**
  * Structured Enterprise JSON Logger
  * Formats events into NDJSON with automated PII and credential sanitization.
+ * Enforces Zero-Leakage of API keys, tokens, and credentials in logs and database metadata.
  */
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
-const SENSITIVE_KEYS = new Set([
+export const SENSITIVE_KEYS = new Set([
   'password',
   'passwordhash',
   'token',
   'refreshtoken',
   'apikey',
+  'userapikey',
+  'gemini_api_key',
+  'geminiapikey',
+  'geminikey',
+  'x-gemini-api-key',
+  'x-goog-api-key',
+  'x-telemetry-key',
+  'telemetrykey',
+  'key',
   'secret',
   'authorization',
   'cookie',
   'creditcard',
   'cvv',
   'stripe_signature',
+  'stripesecretkey',
 ]);
 
 /**
- * Recursively redacts sensitive keys in object or array
+ * Regex to detect Google AI Studio / Gemini API keys: AIzaSy followed by 33 URL-safe characters
  */
-function redactSensitiveData(data: any, depth: number = 0): any {
-  if (depth > 5 || data === null || typeof data !== 'object') {
+const GEMINI_KEY_PATTERN = /AIzaSy[A-Za-z0-9_-]{33}/g;
+
+const EMAIL_PATTERN = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+const IPV4_PATTERN = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+
+/**
+ * Redacts any embedded secrets in a string (URL query params, headers, or raw API keys)
+ */
+export function redactSensitiveString(input: string | null | undefined): string {
+  if (!input || typeof input !== 'string') return '';
+  return input
+    .replace(GEMINI_KEY_PATTERN, '[REDACTED]')
+    .replace(/([?&](?:key|apiKey|token|secret)=)[^&\s]+/gi, '$1[REDACTED]')
+    .replace(/(x-goog-api-key\s*[:=]\s*)[^\s,;]+/gi, '$1[REDACTED]')
+    .replace(/(x-gemini-api-key\s*[:=]\s*)[^\s,;]+/gi, '$1[REDACTED]')
+    .replace(/(x-telemetry-key\s*[:=]\s*)[^\s,;]+/gi, '$1[REDACTED]')
+    .replace(/(cookie\s*[:=]\s*)[^\r\n]+/gi, '$1[REDACTED]')
+    .replace(/(authorization\s*[:=]\s*)[^\r\n]+/gi, '$1[REDACTED]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]');
+}
+
+function maskEmailInline(email: string): string {
+  const parts = email.split('@');
+  if (parts.length !== 2) return '[REDACTED_EMAIL]';
+  const [local, domain] = parts;
+  if (local.length <= 2) return `${local[0]}*@${domain}`;
+  return `${local[0]}***${local[local.length - 1]}@${domain}`;
+}
+
+function maskIpInline(ip: string): string {
+  const m = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) return `${m[1]}.${m[2]}.***.***`;
+  return '***.***.***.***';
+}
+
+/**
+ * Recursively redacts sensitive keys and secret values in objects or arrays,
+ * and masks PII (emails: u***r@domain.com, IPs: 192.168.***.***).
+ */
+export function redactSensitiveData(data: any, depth: number = 0): any {
+  if (depth > 6 || data === null || data === undefined) {
+    return data;
+  }
+
+  if (typeof data === 'string') {
+    let sanitized = redactSensitiveString(data);
+    return sanitized;
+  }
+
+  if (typeof data !== 'object') {
     return data;
   }
 
@@ -36,6 +95,12 @@ function redactSensitiveData(data: any, depth: number = 0): any {
     const lowerKey = key.toLowerCase();
     if (SENSITIVE_KEYS.has(lowerKey)) {
       sanitized[key] = '[REDACTED]';
+    } else if (lowerKey.includes('email') && typeof value === 'string') {
+      sanitized[key] = maskEmailInline(value);
+    } else if ((lowerKey.includes('ip') || lowerKey.includes('ipaddress')) && typeof value === 'string') {
+      sanitized[key] = maskIpInline(value);
+    } else if (typeof value === 'string') {
+      sanitized[key] = redactSensitiveString(value);
     } else if (typeof value === 'object' && value !== null) {
       sanitized[key] = redactSensitiveData(value, depth + 1);
     } else {
@@ -56,10 +121,11 @@ export interface LogContext {
 
 class Logger {
   private formatLog(level: LogLevel, message: string, context?: LogContext, error?: Error | unknown) {
+    const safeMessage = redactSensitiveString(message);
     const entry: Record<string, any> = {
       timestamp: new Date().toISOString(),
       level,
-      message,
+      message: safeMessage,
       service: context?.service || 'diagram3d-api',
       env: process.env.NODE_ENV || 'development',
     };
@@ -80,11 +146,11 @@ class Logger {
       if (error instanceof Error) {
         entry.error = {
           name: error.name,
-          message: error.message,
-          stack: process.env.NODE_ENV === 'production' ? undefined : error.stack,
+          message: redactSensitiveString(error.message),
+          stack: process.env.NODE_ENV === 'production' ? undefined : redactSensitiveString(error.stack || ''),
         };
       } else {
-        entry.error = { message: String(error) };
+        entry.error = { message: redactSensitiveString(String(error)) };
       }
     }
 

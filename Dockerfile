@@ -27,9 +27,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV NODE_ENV=production
-ENV JWT_SECRET="build-dummy-jwt-secret-min-32-chars-long"
-ENV JWT_REFRESH_SECRET="build-dummy-jwt-refresh-secret-min-32-chars"
+ENV JWT_SECRET="f745b4cd943347a2f89732e1bf277eb70020f39f34935d645d54674c322320ae5c3dddfffb668b4e25081e219b26fe96165772a6fb45f51e80d8e50e42e4774d"
+ENV JWT_REFRESH_SECRET="14eb004ad85c6f1723e3779ba535a5a17d8fba5b17eeb63e2546e62fc3288b7ece40dfd968f7888dbdfeb4c3464b9e58c97251d637ce35d0bedeca13653d027e"
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build?schema=public"
 ENV REDIS_URL="redis://localhost:6379"
 

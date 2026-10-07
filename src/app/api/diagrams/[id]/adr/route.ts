@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
+import { callGeminiVisionOrText } from '@/lib/server/geminiClient';
+import { extractGeminiApiKey, missingGeminiKeyResponse, GeminiApiKeySchema } from '@/lib/server/geminiAuth';
+import { getClientIp, checkByokRateLimit } from '@/lib/server/ratelimit';
+import { logger, redactSensitiveString } from '@/lib/server/logger';
 
 const AdrCreateSchema = z.object({
   decisionTitle: z.string().min(3).max(255),
@@ -9,6 +13,8 @@ const AdrCreateSchema = z.object({
   status: z.enum(['proposed', 'accepted', 'deprecated', 'superseded']).default('accepted'),
   diagramData: z.any().optional(),
   diagramName: z.string().optional(),
+  userApiKey: GeminiApiKeySchema.optional(),
+  apiKey: GeminiApiKeySchema.optional(),
 });
 
 interface RouteParams {
@@ -46,7 +52,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     const hasAccess = (authUser && userOrgId === diagram.organizationId) || diagram.isPublic;
     if (!hasAccess) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: authUser ? 403 : 401 });
+      return NextResponse.json({ error: 'Diagram not found' }, { status: 404 });
     }
 
     const adrs = await prisma.diagramAdr.findMany({
@@ -61,7 +67,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ success: true, adrs });
   } catch (error: any) {
-    console.error('[ADR GET Route Error]:', error);
+    logger.error('[ADR GET Route Error]', { error: redactSensitiveString(error?.message || String(error)) });
     return NextResponse.json({ error: 'Failed to fetch ADRs' }, { status: 500 });
   }
 }
@@ -73,6 +79,11 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const authUser = await getAuthUser(req);
     if (!authUser) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // RBAC: Viewers cannot create or publish ADRs
+    if (authUser.role === 'viewer') {
+      return NextResponse.json({ error: 'Viewers cannot create ADRs' }, { status: 403 });
     }
 
     const body = await req.json();
@@ -104,7 +115,25 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Diagram not found' }, { status: 404 });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    // Unified Gemini BYOK Key Extraction: Header X-Gemini-API-Key > Body userApiKey > Server Env
+    const { apiKey, isByok } = extractGeminiApiKey(req, body);
+    if (!apiKey) {
+      return missingGeminiKeyResponse(
+        'Chave da Google Gemini API ausente para geração de ADR. Forneça via cabeçalho X-Gemini-API-Key ou configure GEMINI_API_KEY no servidor.'
+      );
+    }
+
+    // SEC-04: Atomic IP rate limit for BYOK requests to prevent proxy flooding
+    const clientIp = getClientIp(req);
+    if (isByok) {
+      const byokRate = await checkByokRateLimit(clientIp, 30, 60);
+      if (!byokRate.success) {
+        return NextResponse.json(
+          { error: 'Limite de requisições de IA por IP excedido para chave BYOK. Aguarde um minuto.' },
+          { status: 429 }
+        );
+      }
+    }
 
     let context = 'System architecture requires explicit decision records for maintainability and team alignment.';
     let decision = `Adopt "${decisionTitle}" to optimize scalability, resilience, and operational simplicity.`;
@@ -127,25 +156,26 @@ Analyze the graph components, protocols, and bottlenecks. Return ONLY a valid JS
 }`;
 
       try {
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-        const res = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { response_mime_type: 'application/json' },
-          }),
+        const aiRes = await callGeminiVisionOrText<{
+          context?: string;
+          decision?: string;
+          consequences?: string;
+        }>({
+          apiKey,
+          systemPrompt: 'You are a Principal Software Architect drafting an Architecture Decision Record (ADR) in the Michael Nygard format. Analyze the graph components, protocols, and bottlenecks. Return ONLY valid JSON.',
+          userPrompt: prompt,
+          orgId: authUser.organizationId,
+          userId: authUser.userId,
+          responseMimeType: 'application/json',
+          isByok,
         });
 
-        if (res.ok) {
-          const data = await res.json();
-          const parsed = JSON.parse(data.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
-          if (parsed.context) context = parsed.context;
-          if (parsed.decision) decision = parsed.decision;
-          if (parsed.consequences) consequences = parsed.consequences;
-        }
+        const parsed = aiRes.data || {};
+        if (parsed.context) context = parsed.context;
+        if (parsed.decision) decision = parsed.decision;
+        if (parsed.consequences) consequences = parsed.consequences;
       } catch (err) {
-        console.warn('[ADR Generation] Fallback to default template:', err);
+        logger.warn('[ADR Generation] Fallback to default template', { error: redactSensitiveString((err as Error)?.message || String(err)) });
       }
     }
 
@@ -200,7 +230,7 @@ ${adr.consequences}
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: (error as any).issues?.[0]?.message || 'Invalid ADR request' }, { status: 400 });
     }
-    console.error('[ADR Route Error]:', error);
+    logger.error('[ADR Route Error]', { error: redactSensitiveString(error?.message || String(error)) });
     return NextResponse.json({ error: 'Failed to generate ADR' }, { status: 500 });
   }
 }

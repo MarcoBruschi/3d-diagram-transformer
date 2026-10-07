@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     const hasAccess = authUser && authUser.organizationId === diagram.organizationId;
     if (!hasAccess && !diagram.isPublic) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+      return NextResponse.json({ error: 'Diagram not found' }, { status: 404 });
     }
 
     const snapshot = await prisma.diagramVersion.findUnique({

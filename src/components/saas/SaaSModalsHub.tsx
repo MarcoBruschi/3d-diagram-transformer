@@ -17,6 +17,7 @@ import { EnterpriseSettingsModal } from './EnterpriseSettingsModal';
 import { NodeCommentsModal } from './NodeCommentsModal';
 import { OpenDiagramModal } from './OpenDiagramModal';
 import { TeamWorkspaceModal } from './TeamWorkspaceModal';
+import { AiKeyModal } from './AiKeyModal';
 
 export function SaaSModalsHub() {
   return (
@@ -37,6 +38,7 @@ export function SaaSModalsHub() {
       <NodeCommentsModal />
       <OpenDiagramModal />
       <TeamWorkspaceModal />
+      <AiKeyModal />
     </>
   );
 }

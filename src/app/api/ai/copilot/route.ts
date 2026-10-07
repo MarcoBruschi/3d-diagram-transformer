@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
-import { checkPlanRateLimit } from '@/lib/server/ratelimit';
+import { checkPlanRateLimit, getClientIp, checkByokRateLimit } from '@/lib/server/ratelimit';
 import { checkPlanFeature } from '@/lib/server/stripe';
 import { checkAiSpendingCap, recordAiSpending } from '@/lib/server/spendingCap';
 import { geminiCircuitBreaker } from '@/lib/server/circuitBreaker';
+import { extractGeminiApiKey, missingGeminiKeyResponse, GeminiApiKeySchema } from '@/lib/server/geminiAuth';
+import { logger, redactSensitiveString } from '@/lib/server/logger';
 
 import { PRESET_DIAGRAMS } from '@/data/presets';
 
@@ -14,6 +16,8 @@ const CopilotRequestSchema = z.object({
   prompt: z.string().min(3).max(2000),
   autoApply: z.boolean().default(false), // If true, saves updated graph into database as a new version
   diagramData: z.any().optional(),
+  userApiKey: GeminiApiKeySchema.optional(),
+  apiKey: GeminiApiKeySchema.optional(),
 });
 
 // Zod Schema to validate AI Function Calling Mutation
@@ -164,12 +168,40 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    // Unified Gemini BYOK Key Extraction: Header X-Gemini-API-Key > Body userApiKey > Server Env
+    const { apiKey, isByok } = extractGeminiApiKey(req, body);
     if (!apiKey) {
-      return NextResponse.json({
-        success: false,
-        error: 'Chave GEMINI_API_KEY não configurada no servidor. Configure a variável no arquivo .env para executar mutações arquiteturais autônomas.',
-      }, { status: 400 });
+      return missingGeminiKeyResponse(
+        'Chave GEMINI_API_KEY não configurada no servidor nem fornecida via cabeçalho X-Gemini-API-Key para executar mutações arquiteturais autônomas.'
+      );
+    }
+
+    // SEC-04: Atomic IP rate limit for BYOK requests to prevent proxy flooding
+    const clientIp = getClientIp(req);
+    if (isByok) {
+      const byokRate = await checkByokRateLimit(clientIp, 30, 60);
+      if (!byokRate.success) {
+        return NextResponse.json(
+          { error: 'Limite de requisições de IA por IP excedido para chave BYOK. Aguarde um minuto.' },
+          { status: 429 }
+        );
+      }
+    }
+
+    // Budget Spending Cap check (BYOK users are exempt from SaaS platform limits)
+    if (!isByok) {
+      const budgetCheck = await checkAiSpendingCap(userOrgId, 2, isByok);
+      if (!budgetCheck.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            code: 'AI_BUDGET_EXCEEDED',
+            error: budgetCheck.message,
+            message: budgetCheck.message,
+          },
+          { status: 402 }
+        );
+      }
     }
 
     const systemPrompt = `You are an Autonomous Software Architecture Copilot with Function Calling capability.
@@ -205,7 +237,8 @@ Return ONLY a valid JSON object matching this schema:
   "nodesToRemove": ["node_id_to_remove_if_any"]
 }`;
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+    // Clean upstream URL without query params (security hardening against log leaks)
+    const geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
     let data: any;
     try {
@@ -234,12 +267,12 @@ Return ONLY a valid JSON object matching this schema:
         return await response.json();
       });
 
-      // Record successful AI consumption
-      await recordAiSpending(userOrgId, 2);
+      // Record successful AI consumption (bypassed if BYOK)
+      await recordAiSpending(userOrgId, 2, isByok);
     } catch (apiError: any) {
-      console.error('[Gemini API Call Failed]:', apiError?.message || apiError);
+      logger.error('[Gemini API Call Failed]', { error: redactSensitiveString(apiError?.message || String(apiError)) });
       return NextResponse.json(
-        { error: apiError?.message || 'Falha na comunicação com o serviço de IA' },
+        { error: redactSensitiveString(apiError?.message || 'Falha na comunicação com o serviço de IA') },
         { status: 502 }
       );
     }
@@ -346,7 +379,7 @@ Return ONLY a valid JSON object matching this schema:
             action: 'ai.copilot_mutate',
             resourceId: diagramId,
             metadata: {
-              prompt,
+              prompt: redactSensitiveString(prompt),
               action: validatedMutation.action,
               version: newVersion,
             },
@@ -372,7 +405,7 @@ Return ONLY a valid JSON object matching this schema:
         { status: 400 }
       );
     }
-    console.error('[AI Copilot Error]:', error);
+    logger.error('[AI Copilot Error]', { error: redactSensitiveString(error?.message || String(error)) });
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

@@ -128,8 +128,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    // RBAC: Viewers cannot create or publish templates
+    if (authUser.role === 'viewer') {
+      return NextResponse.json(
+        { error: 'Visualizadores não possuem permissão para criar ou publicar templates' },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
     const validated = CreateTemplateSchema.parse(body);
+
+    // RBAC: Only Admins can publish templates globally (isPublic: true)
+    if (validated.isPublic && authUser.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Apenas administradores podem publicar templates públicos ou oficiais' },
+        { status: 403 }
+      );
+    }
 
     const template = await prisma.diagramTemplate.create({
       data: {

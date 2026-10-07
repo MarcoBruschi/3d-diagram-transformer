@@ -10,6 +10,8 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { diagramService } from '@/lib/services/diagramService';
 import { PRESET_DIAGRAMS } from '@/data/presets';
 import { ArchitectureEditor } from '../diagram-editor/ArchitectureEditor';
+import { useAiKeyStore } from '@/store/useAiKeyStore';
+import { useSaaSModalsStore } from '@/store/useSaaSModalsStore';
 import {
   X,
   UploadCloud,
@@ -21,6 +23,7 @@ import {
   Lock,
   AlertTriangle,
   Key,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface UploadModalProps {
@@ -32,8 +35,18 @@ export function UploadModal({ isOpen, onClose }: UploadModalProps) {
   const router = useRouter();
   const [tab, setTab] = useState<'upload' | 'text' | 'presets'>('upload');
   const [importError, setImportError] = useState<{ code?: string; message: string } | null>(null);
-  const [userApiKey, setUserApiKey] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('gemini_api_key') || '' : ''));
+  const aiApiKey = useAiKeyStore((s) => s.apiKey);
+  const setApiKey = useAiKeyStore((s) => s.setApiKey);
+  const getMaskedKey = useAiKeyStore((s) => s.getMaskedKey);
+  const hasAiKey = Boolean(aiApiKey.trim());
+  const openModal = useSaaSModalsStore((s) => s.openModal);
+
+  const [userApiKey, setUserApiKey] = useState(aiApiKey);
   const [lastFile, setLastFile] = useState<File | null>(null);
+
+  React.useEffect(() => {
+    setUserApiKey(aiApiKey);
+  }, [aiApiKey]);
 
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const setDiagram = useDiagramStore((s) => s.setDiagram);
@@ -94,8 +107,8 @@ export function UploadModal({ isOpen, onClose }: UploadModalProps) {
 
   const handleRetryWithKey = async () => {
     if (!lastFile) return;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('gemini_api_key', userApiKey.trim());
+    if (userApiKey.trim()) {
+      setApiKey(userApiKey.trim());
     }
     await processFile(lastFile);
   };
@@ -198,13 +211,18 @@ export function UploadModal({ isOpen, onClose }: UploadModalProps) {
                   onChange={(e) => {
                     const val = e.target.value.trim();
                     setUserApiKey(val);
-                    if (typeof window !== 'undefined') {
-                      localStorage.setItem('gemini_api_key', val);
-                    }
+                    setApiKey(val);
                   }}
                   className="w-full rounded border border-rose-300 dark:border-rose-800/80 bg-white dark:bg-slate-900 pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-rose-500"
                 />
               </div>
+              <button
+                type="button"
+                onClick={() => openModal('aiKey')}
+                className="w-full sm:w-auto px-3 py-1.5 rounded border border-rose-300 dark:border-rose-800 bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-xs font-bold transition-colors shrink-0"
+              >
+                Abrir Hub de Chaves
+              </button>
               {lastFile && (
                 <button
                   onClick={handleRetryWithKey}
@@ -295,35 +313,53 @@ export function UploadModal({ isOpen, onClose }: UploadModalProps) {
               </div>
 
               {/* AI Vision & Text Multimodal Pipeline Configuration Card */}
-              <div className="rounded-xl border border-sky-300 dark:border-sky-900/40 bg-sky-50/70 dark:bg-sky-950/20 p-3.5 space-y-2">
+              <div className="rounded-xl border border-sky-300 dark:border-sky-900/40 bg-sky-50/70 dark:bg-sky-950/20 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400" />
                     <span className="text-xs font-bold text-sky-800 dark:text-sky-200">Motor IA Multimodal (Imagens & Texto Livre)</span>
                   </div>
-                  <span className="rounded bg-sky-100 dark:bg-sky-900/60 px-2 py-0.5 text-[10px] text-sky-700 dark:text-sky-300 border border-sky-300 dark:border-sky-700/50 font-semibold">
-                    Gemini 2.5 Flash Ativo
+                  <span className={`rounded px-2 py-0.5 text-[10px] font-semibold border ${
+                    hasAiKey
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700/50'
+                      : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700/50'
+                  }`}>
+                    {hasAiKey ? 'Gemini 2.5 Flash Conectado' : 'Chave Pendente'}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Imagens e textos sem padrão Draw.io (linguagem natural, requisitos, notas) são interpretados pelo Gemini para extrair componentes, estereótipos UML, microsserviços e fluxos antes de renderizar o gêmeo digital 3D.
-                </p>
-                <div className="pt-1 flex items-center gap-2">
-                  <input
-                    type="password"
-                    placeholder="Chave Google Gemini API (Obrigatória para IA - salva localmente)"
-                    value={userApiKey}
-                    onChange={(e) => {
-                      const val = e.target.value.trim();
-                      setUserApiKey(val);
-                      if (typeof window !== 'undefined') {
-                        localStorage.setItem('gemini_api_key', val);
-                      }
-                    }}
-                    className="flex-1 rounded border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-sky-500 focus:outline-none"
-                  />
-                  <span className="text-[10px] text-slate-500 whitespace-nowrap">Auto-salvo</span>
-                </div>
+
+                {!hasAiKey ? (
+                  <div className="space-y-2.5 pt-0.5">
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                      Para usar IA neste diagrama, insira sua chave gratuita do Google AI Studio. Ou continue usando o 3D Builder e importação de Draw.io/Mermaid sem chave.
+                    </p>
+                    <div className="pt-1 flex items-center justify-between">
+                      <span className="text-[10px] text-slate-500 font-mono">Sem custo ou cartão de crédito</span>
+                      <button
+                        type="button"
+                        onClick={() => openModal('aiKey')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs transition-colors shadow-xs"
+                      >
+                        <Key className="h-3.5 w-3.5" />
+                        <span>Configurar Chave de IA</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between pt-1">
+                    <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-mono">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Chave ativa: {getMaskedKey()}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openModal('aiKey')}
+                      className="text-xs text-sky-600 dark:text-sky-400 hover:underline font-semibold"
+                    >
+                      Alterar Chave
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}

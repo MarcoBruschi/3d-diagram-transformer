@@ -7,6 +7,8 @@ import { checkDiagramQuota } from '@/lib/server/stripe';
 import { getDiagramViewers } from '@/lib/server/presence';
 import { parsePaginationParams, buildPaginatedResponse } from '@/lib/server/pagination';
 import { invalidateSharedDiagramCache } from '@/lib/server/cache';
+import { sanitizeDiagramData, sanitizeText } from '@/lib/security/sanitizer';
+import { validateSafeUrl } from '@/lib/security/ssrf';
 
 const NodeSchema = z.object({
   id: z.string().min(1).max(100),
@@ -15,11 +17,11 @@ const NodeSchema = z.object({
   status: z.string().max(50).optional(),
   importance: z.number().int().min(1).max(5).optional(),
   description: z.string().max(1000).optional(),
-  position2D: z.object({ x: z.number(), y: z.number() }).optional(),
-  position3D: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional(),
+  position2D: z.object({ x: z.number(), y: z.number() }).strict().optional(),
+  position3D: z.object({ x: z.number(), y: z.number(), z: z.number() }).strict().optional(),
   properties: z.record(z.string(), z.any()).optional(),
   metrics: z.record(z.string(), z.any()).optional(),
-});
+}).strict();
 
 const ConnectionSchema = z.object({
   id: z.string().min(1).max(100),
@@ -31,7 +33,7 @@ const ConnectionSchema = z.object({
   style: z.string().max(50).optional(),
   trafficRate: z.number().optional(),
   description: z.string().max(500).optional(),
-});
+}).strict();
 
 const CreateDiagramSchema = z.object({
   name: z.string().min(1).max(255),
@@ -40,10 +42,16 @@ const CreateDiagramSchema = z.object({
   data: z.object({
     nodes: z.array(NodeSchema).default([]),
     connections: z.array(ConnectionSchema).default([]),
-  }).default({ nodes: [], connections: [] }),
+  }).strict().default({ nodes: [], connections: [] }),
   isPublic: z.boolean().default(false),
-  thumbnailUrl: z.string().url().optional(),
-});
+  thumbnailUrl: z
+    .string()
+    .url()
+    .refine((val) => validateSafeUrl(val).valid, {
+      message: 'thumbnailUrl inválida, não autorizada ou aponta para rede privada (SSRF)',
+    })
+    .optional(),
+}).strict();
 
 // GET /api/diagrams - List diagrams (Lazy loads JSONB data for performance, Rate limit 100 req/min)
 export async function GET(req: NextRequest) {
@@ -213,15 +221,20 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const validated = CreateDiagramSchema.parse(body);
 
-    const nodeCount = Array.isArray(validated.data.nodes) ? validated.data.nodes.length : 0;
+    // BACK-05: Sanitize free-text fields and diagram nodes/connections data
+    const sanitizedData = sanitizeDiagramData(validated.data);
+    const sanitizedName = sanitizeText(validated.name);
+    const sanitizedDesc = validated.description ? sanitizeText(validated.description) : undefined;
+
+    const nodeCount = Array.isArray(sanitizedData.nodes) ? sanitizedData.nodes.length : 0;
 
     const result = await prisma.$transaction(async (tx) => {
       const diagram = await tx.diagram.create({
         data: {
-          name: validated.name,
-          description: validated.description,
+          name: sanitizedName,
+          description: sanitizedDesc,
           type: validated.type,
-          data: validated.data as any,
+          data: sanitizedData as any,
           nodeCount,
           isPublic: validated.isPublic,
           thumbnailUrl: validated.thumbnailUrl,
@@ -235,7 +248,7 @@ export async function POST(req: NextRequest) {
         data: {
           diagramId: diagram.id,
           version: 1,
-          data: validated.data as any,
+          data: sanitizedData as any,
           createdBy: targetUserId,
         },
       });

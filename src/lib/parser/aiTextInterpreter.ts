@@ -4,6 +4,7 @@ import { parseXMLDiagram } from './xmlParser';
 import { parseMermaidOrPlantUML } from './mermaidParser';
 import { compute3DLayout } from '../layout/spatialLayout';
 import { GeminiApiKeyError } from '@/types/errors';
+import { getAiApiKey } from '@/store/useAiKeyStore';
 
 /**
  * Checks if the text has standard Draw.io XML structure
@@ -67,13 +68,17 @@ export async function interpretTextDiagram(text: string, title = 'Custom Archite
 
 
   // 3. AI Architecture Interpretation via Google Gemini API (Mandatory for non-conventional formats)
-  const userApiKey = typeof window !== 'undefined' ? localStorage.getItem('gemini_api_key') || '' : '';
+  const userApiKey = getAiApiKey();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (userApiKey) {
+    headers['X-Gemini-API-Key'] = userApiKey;
+  }
 
   let aiRes: Response;
   try {
     aiRes = await fetch('/api/ai/interpret-text', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         text,
         fileName: title,

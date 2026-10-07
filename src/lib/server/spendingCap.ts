@@ -13,6 +13,7 @@ export interface SpendingCapStatus {
   percentage: number;
   isWarning: boolean;
   message?: string;
+  isByok?: boolean;
 }
 
 // Monthly AI spending caps in cents (USD)
@@ -33,13 +34,29 @@ function getMonthlySpendingKey(orgId: string): string {
 
 /**
  * Verifies if the organization has remaining AI budget before making an inference call.
+ * When isByok is true, user provides their own Gemini key and is never capped by SaaS platform budgets.
+ * 
  * @param orgId Organization UUID or slug
  * @param estimatedCostCents Estimated cost of the upcoming request in cents (default 1 cent)
+ * @param isByok Whether the caller is using their own API key (Bring Your Own Key)
  */
 export async function checkAiSpendingCap(
   orgId: string,
-  estimatedCostCents: number = 1
+  estimatedCostCents: number = 1,
+  isByok: boolean = false
 ): Promise<SpendingCapStatus> {
+  // BYOK users pay directly to Google AI Studio - bypass SaaS spending limits
+  if (isByok) {
+    return {
+      allowed: true,
+      currentSpentCents: 0,
+      capCents: Infinity,
+      percentage: 0,
+      isWarning: false,
+      isByok: true,
+    };
+  }
+
   try {
     const plan = await getOrgPlan(orgId);
     const capCents = MONTHLY_SPENDING_CAPS_CENTS[plan] ?? MONTHLY_SPENDING_CAPS_CENTS.free;
@@ -55,7 +72,7 @@ export async function checkAiSpendingCap(
 
     let message: string | undefined;
     if (!allowed) {
-      message = `Limite orçamentário mensal de IA atingido ($${(capCents / 100).toFixed(2)} USD). Atualize seu plano para continuar.`;
+      message = `Limite orçamentário mensal de IA atingido ($${(capCents / 100).toFixed(2)} USD). Atualize seu plano ou configure sua própria chave de API (BYOK) para continuar.`;
     } else if (isWarning) {
       message = `Aviso: Você consumiu ${percentage.toFixed(0)}% da sua cota mensal de IA.`;
     }
@@ -67,6 +84,7 @@ export async function checkAiSpendingCap(
       percentage: Math.min(100, Math.round(percentage)),
       isWarning,
       message,
+      isByok: false,
     };
   } catch (error) {
     console.warn('[SpendingCap] Error checking budget, failing open:', error);
@@ -76,15 +94,21 @@ export async function checkAiSpendingCap(
       capCents: 1500,
       percentage: 0,
       isWarning: false,
+      isByok: false,
     };
   }
 }
 
 /**
  * Records actual AI token expenditure into Redis with a 45-day TTL.
+ * When isByok is true, expenditure is not billed or deducted from the SaaS budget.
  */
-export async function recordAiSpending(orgId: string, costCents: number): Promise<number> {
-  if (costCents <= 0) return 0;
+export async function recordAiSpending(
+  orgId: string,
+  costCents: number,
+  isByok: boolean = false
+): Promise<number> {
+  if (isByok || costCents <= 0) return 0;
   try {
     const key = getMonthlySpendingKey(orgId);
     // Increment cents and ensure TTL covers the month + buffer (45 days)

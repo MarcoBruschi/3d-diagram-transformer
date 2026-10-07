@@ -10,6 +10,7 @@ import { useDiagramStore } from '@/store/useDiagramStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useFeatureGating } from '@/hooks/useFeatureGating';
 import { api } from '@/lib/services/apiClient';
+import { sanitizeDiagramText } from '@/lib/security/sanitizer';
 
 const USER_PALETTE = [
   '#06B6D4', // Cyan
@@ -231,9 +232,9 @@ function SinglePeerCursor({ peer }: { peer: RemotePeer }) {
             style={{ backgroundColor: `${peer.color}EE` }}
           >
             <span className="h-1.5 w-1.5 rounded-full bg-white animate-ping" />
-            <span>{peer.name}</span>
+            <span>{sanitizeDiagramText(peer.name)}</span>
             <span className="text-[8px] uppercase bg-black/40 px-1.5 py-0.5 rounded font-normal tracking-wide">
-              {peer.role}
+              {sanitizeDiagramText(peer.role)}
             </span>
           </div>
         </Html>

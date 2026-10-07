@@ -6,14 +6,15 @@
 
 # Environment variables and secrets (NEVER COMMIT)
 .env
+.env.*
 .env*.local
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
 *.env
+*.env.*
 *.key
 *.pem
+# Never ignore .env.example template
+!*.env.example
+!.env.example
 
 # Next.js build output and cache
 /.next/
@@ -39,6 +40,7 @@ Thumbs.db
 # IDE and Editor files
 .idea/
 .vscode/
+.codex/
 *.swp
 *.swo
 
@@ -52,3 +54,6 @@ scripts/test-backup-restore.mjs
 scripts/test-concurrency-stress.mjs
 scripts/reset-database.mjs
 scripts/test-pentest*.mjs
+
+# OCR binaries & trained data
+*.traineddata

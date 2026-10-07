@@ -9,6 +9,7 @@ import { ComponentPalette } from './ComponentPalette';
 import { DiagramCanvas } from '@/components/three/Scene/DiagramCanvas';
 import { PRESET_DIAGRAMS } from '@/data/presets';
 import { useThemeStore } from '@/store/useThemeStore';
+import { sanitizeDiagramText } from '@/lib/security/sanitizer';
 import {
   Sparkles,
   Trash2,
@@ -526,9 +527,12 @@ export function VisualDiagramEditor() {
                       ? '2 4'
                       : undefined;
 
-                  const displayLabel = conn.protocol
+                  const rawLabel = conn.protocol
                     ? conn.protocol
                     : conn.label || (conn.type ? `«${conn.type}»` : 'Link');
+                  const displayLabel = sanitizeDiagramText(rawLabel);
+                  const safeMultiplicitySource = conn.multiplicitySource ? sanitizeDiagramText(conn.multiplicitySource) : '';
+                  const safeMultiplicityTarget = conn.multiplicityTarget ? sanitizeDiagramText(conn.multiplicityTarget) : '';
 
                   return (
                     <g
@@ -569,14 +573,14 @@ export function VisualDiagramEditor() {
                       />
 
                       {/* Multiplicities */}
-                      {conn.multiplicitySource && (
+                      {safeMultiplicitySource && (
                         <text x={x1 + 6} y={y1 - 8} fill="#94A3B8" fontSize="9" fontWeight="bold">
-                          {conn.multiplicitySource}
+                          {safeMultiplicitySource}
                         </text>
                       )}
-                      {conn.multiplicityTarget && (
+                      {safeMultiplicityTarget && (
                         <text x={x2 - 16} y={y2 - 8} fill="#94A3B8" fontSize="9" fontWeight="bold">
-                          {conn.multiplicityTarget}
+                          {safeMultiplicityTarget}
                         </text>
                       )}
 
@@ -655,6 +659,9 @@ export function VisualDiagramEditor() {
                   const visual = NODE_VISUALS[node.type] || NODE_VISUALS.generic;
                   const isSelected = selectedNodeId === node.id;
                   const isConnectingSource = connectingSourceId === node.id;
+                  const safeNodeName = sanitizeDiagramText(node.name);
+                  const safeStereotype = node.properties?.stereotype ? sanitizeDiagramText(String(node.properties.stereotype)) : '';
+                  const safeBadgeLabel = sanitizeDiagramText(visual.badgeLabel);
                   const { x, y } = node.position2D;
                   const w = 170;
                   const h = 80;
@@ -744,12 +751,12 @@ export function VisualDiagramEditor() {
 
                       {/* Name */}
                       <text x="28" y="28" fill={isDark ? '#F8FAFC' : '#0F172A'} fontSize="11" fontWeight="bold">
-                        {node.name.length > 16 ? node.name.slice(0, 15) + '…' : node.name}
+                        {safeNodeName.length > 16 ? safeNodeName.slice(0, 15) + '…' : safeNodeName}
                       </text>
 
                       {/* Badge / Type */}
                       <text x="14" y="46" fill={visual.color} fontSize="9" fontWeight="600">
-                        {node.properties?.stereotype ? `«${node.properties.stereotype}»` : visual.badgeLabel}
+                        {safeStereotype ? `«${safeStereotype}»` : safeBadgeLabel}
                       </text>
 
                       {/* Coordinates & Tier */}
@@ -1040,10 +1047,10 @@ export function VisualDiagramEditor() {
                             <div className="min-w-0 flex-1 mr-2">
                               <div className="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate flex items-center gap-1">
                                 <span className="text-sky-500 dark:text-sky-400">→</span>
-                                <span>{targetNode.name}</span>
+                                <span>{sanitizeDiagramText(targetNode.name)}</span>
                               </div>
                               <div className="text-[9px] text-slate-500 dark:text-slate-400 truncate">
-                                {conn.label || (conn.type ? `«${conn.type}»` : 'Link')}
+                                {sanitizeDiagramText(conn.label || (conn.type ? `«${conn.type}»` : 'Link'))}
                               </div>
                             </div>
 

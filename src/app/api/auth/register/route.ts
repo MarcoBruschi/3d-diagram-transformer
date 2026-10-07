@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
-import { hashPassword, generateAccessToken, generateRefreshToken } from '@/lib/server/auth';
+import { hashPassword, generateAccessToken, generateRefreshToken, setRefreshTokenCookie } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
 import { redis } from '@/lib/server/redis';
+import { extractAndValidateInviteCode, INVITE_CODE_REGEX } from '@/lib/security/ssrf';
+import { maskIp, sanitizeUserAgent } from '@/lib/server/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,14 +15,23 @@ const RegisterSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters long'),
   name: z.string().min(1).max(100),
   orgName: z.string().min(1).max(100).optional(),
-  inviteCode: z.string().optional(),
-});
+  inviteCode: z.string().refine(
+    (val) => !val || INVITE_CODE_REGEX.test(val) || extractAndValidateInviteCode(val) !== null,
+    { message: 'Código de convite inválido. Deve ter entre 8 e 32 caracteres alfanuméricos.' }
+  ).optional(),
+}).strict();
 
 export async function POST(req: NextRequest) {
   try {
     const ip = req.headers.get('x-forwarded-for') || '127.0.0.1';
     const rateCheck = await checkRateLimit(ip, 'auth-register', 10, 60);
     if (!rateCheck.success) {
+      if ((rateCheck as any).isFailClosed) {
+        return NextResponse.json(
+          { error: 'Serviço de autenticação temporariamente indisponível. Tente novamente em instantes.' },
+          { status: 503 }
+        );
+      }
       return NextResponse.json(
         { error: 'Too many registration attempts. Please try again later.' },
         { status: 429 }
@@ -47,7 +58,7 @@ export async function POST(req: NextRequest) {
     const orgName = validated.orgName || `${validated.name}'s Workspace`;
     const slugBase = orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     const personalSlug = `${slugBase}-${Math.random().toString(36).substring(2, 7)}`;
-    const personalInviteToken = 'inv_' + crypto.randomBytes(16).toString('hex');
+    const personalInviteToken = 'inv_' + crypto.randomBytes(12).toString('hex');
 
     // Create organization(s), user & memberships in a transaction
     const result = await prisma.$transaction(async (tx) => {
@@ -55,33 +66,36 @@ export async function POST(req: NextRequest) {
       let targetRole: 'admin' | 'editor' | 'viewer' = 'editor';
 
       if (validated.inviteCode) {
-        let rawCode = validated.inviteCode.trim();
-        if (rawCode.includes('invite=')) {
-          try {
-            const parsedUrl = new URL(rawCode.startsWith('http') ? rawCode : `http://localhost/${rawCode}`);
-            rawCode = parsedUrl.searchParams.get('invite') || rawCode;
-          } catch {}
-        }
-        try {
-          const cached = await redis.get(`workspace:invite:${rawCode}`);
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (parsed.role && ['admin', 'editor', 'viewer'].includes(parsed.role)) {
-              targetRole = parsed.role;
-            }
+        let rawCode = extractAndValidateInviteCode(validated.inviteCode);
+        if (!rawCode) {
+          const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(validated.inviteCode.trim());
+          if (isUuid) {
+            rawCode = validated.inviteCode.trim();
           }
-        } catch {}
-        const roleMatch = rawCode.match(/^inv_(admin|editor|viewer)_/);
-        if (roleMatch) {
-          targetRole = roleMatch[1] as 'admin' | 'editor' | 'viewer';
         }
 
-        const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(rawCode);
-        targetOrg = await tx.organization.findFirst({
-          where: isUuid
-            ? { OR: [{ id: rawCode }, { inviteToken: rawCode }, { slug: rawCode }] }
-            : { OR: [{ inviteToken: rawCode }, { slug: rawCode }] },
-        });
+        if (rawCode) {
+          try {
+            const cached = await redis.get(`workspace:invite:${rawCode}`);
+            if (cached) {
+              const parsed = JSON.parse(cached);
+              if (parsed.role && ['admin', 'editor', 'viewer'].includes(parsed.role)) {
+                targetRole = parsed.role;
+              }
+            }
+          } catch {}
+          const roleMatch = rawCode.match(/^inv_(admin|editor|viewer)_/);
+          if (roleMatch) {
+            targetRole = roleMatch[1] as 'admin' | 'editor' | 'viewer';
+          }
+
+          const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(rawCode);
+          targetOrg = await tx.organization.findFirst({
+            where: isUuid
+              ? { OR: [{ id: rawCode }, { inviteToken: rawCode }, { slug: rawCode }] }
+              : { OR: [{ inviteToken: rawCode }, { slug: rawCode }] },
+          });
+        }
       }
 
       // Always create the user's default personal organization
@@ -136,8 +150,8 @@ export async function POST(req: NextRequest) {
           userId: user.id,
           orgId: activeOrg.id,
           action: targetOrg ? 'auth.join_workspace' : 'auth.register',
-          ipAddress: ip,
-          userAgent: req.headers.get('user-agent'),
+          ipAddress: maskIp(ip),
+          userAgent: sanitizeUserAgent(req.headers.get('user-agent')),
         },
       });
 
@@ -168,13 +182,7 @@ export async function POST(req: NextRequest) {
       accessToken,
     });
 
-    response.cookies.set('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60, // 30 days
-    });
+    setRefreshTokenCookie(response, refreshToken, req);
 
     return response;
   } catch (error: any) {

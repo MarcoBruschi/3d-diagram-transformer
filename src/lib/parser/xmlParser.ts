@@ -1,8 +1,10 @@
 import { Diagram, DiagramNode, DiagramConnection, NodeType } from '@/types/diagram';
 import { inferNodeType } from './textParser';
+import { sanitizeText } from '@/lib/security/sanitizer';
 
 // Security limits to prevent Billion Laughs / DoS / XXE
 const MAX_XML_SIZE = 5 * 1024 * 1024; // 5MB limit
+const MAX_NODES = 500;
 const XXE_PATTERNS = [
   /<!ENTITY\s+/i,
   /<!DOCTYPE[^>]*\[/i,
@@ -26,6 +28,10 @@ export function parseXMLDiagram(xmlString: string, fileName = 'Imported XML Arch
     if (pattern.test(xmlString)) {
       throw new Error('Security Error: XML with external entities or custom DOCTYPE definitions is not allowed');
     }
+  }
+
+  if (typeof DOMParser === 'undefined') {
+    return parseXMLServerSide(xmlString, fileName);
   }
 
   const parser = new DOMParser();
@@ -417,6 +423,158 @@ function parseGenericXML(doc: Document, fileName: string): Diagram {
     name: fileName.replace(/\.[^/.]+$/, ''),
     type: 'custom',
     description: `Generic XML parsed structure.`,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    nodes,
+    connections,
+  };
+}
+
+/**
+ * Graceful server-side fallback parser when DOMParser is unavailable in Node.js runtime.
+ * Safely parses Draw.io, BPMN, GraphML, and generic XML architectures without external dependencies.
+ */
+export function parseXMLServerSide(xmlString: string, fileName = 'Imported XML Architecture'): Diagram {
+  const nodes: DiagramNode[] = [];
+  const connections: DiagramConnection[] = [];
+
+  // Helper to extract attribute values from an XML tag string safely
+  const getAttr = (tagStr: string, attr: string): string => {
+    const match = tagStr.match(new RegExp(`${attr}=(?:["']([^"']*)["']|([^\\s>]+))`, 'i'));
+    return match ? (match[1] !== undefined ? match[1] : match[2] || '') : '';
+  };
+
+  // 1. Draw.io (<mxGraphModel> or <mxCell>)
+  if (xmlString.includes('<mxGraphModel') || xmlString.includes('<mxCell') || xmlString.includes('<mxfile')) {
+    const cellRegex = /<mxCell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/mxCell>)/gi;
+    let match: RegExpExecArray | null;
+    let index = 0;
+
+    while ((match = cellRegex.exec(xmlString)) !== null && nodes.length < MAX_NODES) {
+      const attrs = match[1];
+      const inner = match[2] || '';
+      const id = getAttr(attrs, 'id');
+      if (!id || id === '0' || id === '1') continue;
+
+      const isVertex = getAttr(attrs, 'vertex') === '1';
+      const isEdge = getAttr(attrs, 'edge') === '1';
+      const rawValue = getAttr(attrs, 'value');
+      const cleanValue = decodeXmlHtml(rawValue).replace(/<[^>]*>/g, '').trim();
+      const source = getAttr(attrs, 'source');
+      const target = getAttr(attrs, 'target');
+
+      if (isVertex || (!isEdge && !source && !target && cleanValue)) {
+        const name = sanitizeText(cleanValue || id);
+        let posX = 200 + (index % 4) * 180;
+        let posY = 100 + Math.floor(index / 4) * 120;
+
+        const geomMatch = inner.match(/<mxGeometry\b([^>]*?)\/?>/i);
+        if (geomMatch) {
+          const gx = parseFloat(getAttr(geomMatch[1], 'x'));
+          const gy = parseFloat(getAttr(geomMatch[1], 'y'));
+          if (!isNaN(gx)) posX = gx;
+          if (!isNaN(gy)) posY = gy;
+        }
+
+        nodes.push({
+          id: sanitizeText(id),
+          name,
+          type: inferNodeType(name),
+          status: 'active',
+          description: `Draw.io cell`,
+          position2D: { x: posX, y: posY },
+          metrics: { statusText: 'Active' },
+        });
+        index++;
+      } else if (isEdge || (source && target)) {
+        connections.push({
+          id: `conn-${id}`,
+          source: sanitizeText(source),
+          target: sanitizeText(target),
+          label: cleanValue ? sanitizeText(cleanValue) : undefined,
+          type: 'sync',
+          trafficRate: 5,
+        });
+      }
+    }
+  } else if (xmlString.includes('<definitions') || xmlString.includes('<bpmn:')) {
+    // 2. BPMN 2.0 server fallback
+    const taskRegex = /<(?:bpmn:)?(task|serviceTask|userTask|dataStoreReference)\b([^>]*?)\/?>/gi;
+    let tMatch: RegExpExecArray | null;
+    let tIdx = 0;
+    while ((tMatch = taskRegex.exec(xmlString)) !== null && nodes.length < MAX_NODES) {
+      const tag = tMatch[1];
+      const attrs = tMatch[2];
+      const id = getAttr(attrs, 'id') || `task-${tIdx}`;
+      const name = sanitizeText(getAttr(attrs, 'name') || tag);
+      const isStore = tag.toLowerCase().includes('datastore');
+      nodes.push({
+        id: sanitizeText(id),
+        name,
+        type: isStore ? 'database' : inferNodeType(name),
+        status: 'active',
+        description: `BPMN ${tag}`,
+        position2D: { x: 200 + (tIdx % 4) * 180, y: 100 + Math.floor(tIdx / 4) * 120 },
+      });
+      tIdx++;
+    }
+
+    const flowRegex = /<(?:bpmn:)?sequenceFlow\b([^>]*?)\/?>/gi;
+    let fMatch: RegExpExecArray | null;
+    let fIdx = 0;
+    while ((fMatch = flowRegex.exec(xmlString)) !== null && connections.length < 1000) {
+      const attrs = fMatch[1];
+      const source = getAttr(attrs, 'sourceRef');
+      const target = getAttr(attrs, 'targetRef');
+      if (source && target) {
+        connections.push({
+          id: `flow-${fIdx}`,
+          source: sanitizeText(source),
+          target: sanitizeText(target),
+          label: getAttr(attrs, 'name') || undefined,
+          type: 'sync',
+          trafficRate: 5,
+        });
+        fIdx++;
+      }
+    }
+  } else {
+    // 3. Generic XML fallback
+    const genericRegex = /<([a-zA-Z0-9_-]+)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/gi;
+    let gMatch: RegExpExecArray | null;
+    let gIdx = 0;
+    while ((gMatch = genericRegex.exec(xmlString)) !== null && nodes.length < 20) {
+      const tag = gMatch[1];
+      const attrs = gMatch[2];
+      const id = getAttr(attrs, 'id') || `${tag}-${gIdx}`;
+      const name = sanitizeText(getAttr(attrs, 'name') || getAttr(attrs, 'label') || tag);
+      if (['root', 'xml', 'mxGraphModel', 'mxfile'].includes(tag.toLowerCase())) continue;
+
+      nodes.push({
+        id: sanitizeText(id),
+        name,
+        type: inferNodeType(name),
+        status: 'active',
+        position2D: { x: 200 + (gIdx % 3) * 200, y: 80 + Math.floor(gIdx / 3) * 120 },
+      });
+      if (gIdx > 0) {
+        connections.push({
+          id: `conn-${gIdx}`,
+          source: nodes[gIdx - 1].id,
+          target: sanitizeText(id),
+          type: 'sync',
+          trafficRate: 5,
+        });
+      }
+      gIdx++;
+    }
+  }
+
+  return {
+    id: `xml-server-${Date.now()}`,
+    name: sanitizeText(fileName.replace(/\.[^/.]+$/, '')) || 'Imported XML Architecture',
+    type: 'custom',
+    description: `Parsed server-side with ${nodes.length} components.`,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     nodes,

@@ -7,6 +7,7 @@ import { useDiagramStore } from '@/store/useDiagramStore';
 import { DiagramNode } from '@/types/diagram';
 import { useFeatureGating } from '@/hooks/useFeatureGating';
 import { useSaaSModalsStore } from '@/store/useSaaSModalsStore';
+import { useAiKeyStore } from '@/store/useAiKeyStore';
 import {
   X,
   Bot,
@@ -21,11 +22,14 @@ import {
   Trash2,
   Cpu,
   Lock,
+  Key,
 } from 'lucide-react';
 
 export function AICopilotDrawer() {
   const { canUseCopilot } = useFeatureGating();
   const openModal = useSaaSModalsStore((s) => s.openModal);
+  const aiApiKey = useAiKeyStore((s) => s.apiKey);
+  const hasAiKey = Boolean(aiApiKey.trim());
   const isOpen = useCopilotStore((s) => s.isOpen);
   const closeCopilot = useCopilotStore((s) => s.closeCopilot);
   const messages = useCopilotStore((s) => s.messages);
@@ -251,6 +255,33 @@ export function AICopilotDrawer() {
 
             {/* Messages Body */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {/* Unconfigured AI Key Educational Banner */}
+              {!hasAiKey && (
+                <div className="rounded-xl border border-sky-300 dark:border-sky-800/80 bg-sky-50/80 dark:bg-sky-950/40 p-3.5 space-y-2 mb-2">
+                  <div className="flex items-start gap-2.5">
+                    <Sparkles className="h-4 w-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                    <div className="flex-1">
+                      <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        Chave Gemini Recomendada
+                      </h4>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                        Para usar IA neste diagrama, insira sua chave gratuita do Google AI Studio. Ou continue usando o 3D Builder e importação de Draw.io/Mermaid sem chave.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="pt-1 flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={() => openModal('aiKey')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] transition-colors shadow-xs"
+                    >
+                      <Key className="h-3.5 w-3.5" />
+                      <span>Configurar Chave de IA</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {mutationSuccess && (
                 <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-2.5 text-xs text-emerald-400 font-bold">
                   <Zap className="h-4 w-4 text-emerald-400" />
