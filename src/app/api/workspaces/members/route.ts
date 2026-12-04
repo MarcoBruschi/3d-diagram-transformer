@@ -109,7 +109,6 @@ export async function GET(req: NextRequest) {
           id: authUser.organizationId || 'ws-main',
           name: 'Workspace Principal',
           slug: fallbackSlug,
-          plan: 'free',
         },
         members: [
           {
@@ -165,7 +164,6 @@ export async function GET(req: NextRequest) {
         id: org.id,
         name: org.name,
         slug: org.slug,
-        plan: org.plan,
       },
       members: Array.from(membersMap.values()),
       inviteUrl,
@@ -563,7 +561,6 @@ export async function DELETE(req: NextRequest) {
             name: personalOrgName,
             slug: personalSlug,
             inviteToken: personalInvite,
-            plan: 'free',
           },
         });
         targetOrgId = personalOrg.id;

@@ -56,7 +56,6 @@ export function OpenDiagramModal() {
   const openModal = useSaaSModalsStore((s) => s.openModal);
   const setDiagram = useDiagramStore((s) => s.setDiagram);
   const currentDiagramId = useDiagramStore((s) => s.diagram.id);
-  const { isFree, maxCloudDiagrams } = useFeatureGating();
   const user = useAuthStore((s) => s.user);
   const peers = useCollaborationStore((s) => s.peers);
 
@@ -68,11 +67,6 @@ export function OpenDiagramModal() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const handleCreateNewDiagram = () => {
-    if (isFree && diagrams.length >= maxCloudDiagrams) {
-      closeModal();
-      openModal('billing');
-      return;
-    }
     const newId = `diag-${Date.now()}`;
     const newDiagram = {
       id: newId,

@@ -96,7 +96,7 @@ export function CookiePreferencesModal() {
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Essenciais para autenticação de sessão (JWT), segurança CSRF, integridade do workspace multi-tenant e processamento antifraude de faturamento via Stripe.
+                Essenciais para autenticação de sessão (JWT), segurança CSRF e integridade do workspace multi-tenant.
               </p>
             </div>
             <div className="pt-1">

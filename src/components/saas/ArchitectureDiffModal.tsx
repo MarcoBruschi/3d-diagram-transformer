@@ -228,28 +228,11 @@ export function ArchitectureDiffModal() {
             </div>
           )}
 
-          {/* STRICT PLAN GATE FOR FREE PLAN */}
           {!canUseVersionsDiff ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center my-6">
-              <div className="h-14 w-14 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-500 mb-4 shadow-sm">
-                <Lock className="h-7 w-7" />
-              </div>
-              <span className="rounded-full bg-sky-500/20 text-sky-400 px-3 py-0.5 text-[10px] font-bold uppercase mb-2">
-                Exclusivo Pro & Enterprise
-              </span>
-              <h4 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-2">
-                Visual Architecture Diff em 3D
-              </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 leading-relaxed max-w-md">
-                A visualização comparativa de alterações em 3D e changelog estrutural requer o plano Pro. Desbloqueie revisões de código de infraestrutura, auditoria de mudanças e rollbacks.
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Comparação de versões indisponível.
               </p>
-              <button
-                onClick={() => openModal('billing')}
-                className="flex items-center gap-2 rounded-xl bg-sky-600 px-6 py-3 font-bold text-white text-xs shadow-lg shadow-sky-500/25 hover:bg-sky-500 transition-all active:scale-95"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>Fazer Upgrade para Pro (R$ 69/mês)</span>
-              </button>
             </div>
           ) : (
             <>

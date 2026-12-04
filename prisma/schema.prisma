@@ -16,12 +16,6 @@ model Organization {
   slug               String       @unique
   inviteToken        String?      @unique @map("invite_token")
   name               String
-  plan               String       @default("free") // 'free' | 'pro' | 'enterprise'
-  stripeCustomerId   String?      @map("stripe_customer_id")
-  subscriptionStatus String?      @map("subscription_status") // 'active' | 'past_due' | 'canceled'
-  subscriptionId     String?      @map("subscription_id")
-  priceId            String?      @map("price_id")
-  currentPeriodEnd   DateTime?    @map("current_period_end") @db.Timestamptz(6)
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -216,7 +210,7 @@ model AuditLog {
   id          String        @id @default(uuid()) @db.Uuid
   userId      String?       @map("user_id") @db.Uuid
   orgId       String?       @map("org_id") @db.Uuid
-  action      String        // 'diagram.create', 'billing.upgrade', 'telemetry.ingest', etc.
+  action      String        // 'diagram.create', 'workspace.update', 'telemetry.ingest', etc.
   resourceId  String?       @map("resource_id") @db.Uuid
   metadata    Json?
   ipAddress   String?       @map("ip_address")

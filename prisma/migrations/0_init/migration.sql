@@ -9,8 +9,6 @@ CREATE TABLE IF NOT EXISTS "organizations" (
     "id" UUID NOT NULL DEFAULT uuid_generate_v4(),
     "slug" TEXT NOT NULL,
     "name" TEXT NOT NULL,
-    "plan" TEXT NOT NULL DEFAULT 'free' CHECK ("plan" IN ('free', 'pro', 'enterprise')),
-    "stripe_customer_id" TEXT,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

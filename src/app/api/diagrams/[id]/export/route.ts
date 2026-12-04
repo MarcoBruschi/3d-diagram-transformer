@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
-import { checkPlanFeature } from '@/lib/server/stripe';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -39,39 +38,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
     }
 
-    // STRICT PLAN PERMISSION CHECK
-    // Free: JSON, Mermaid only
-    // Pro / Enterprise: .drawio, .glTF 3D, PDF, etc.
     const isAdvancedFormat = ['drawio', 'gltf', 'glb', 'pdf'].includes(format);
-    if (isAdvancedFormat) {
-      if (!authUser) {
-        return NextResponse.json(
-          { error: 'Autenticação necessária para exportação em formatos avançados', code: 'AUTH_REQUIRED' },
-          { status: 401 }
-        );
-      }
-
-      let featureToCheck: 'canExport3D' | 'canExportDrawio' | 'canExportPDF' = 'canExportDrawio';
-      if (format === 'pdf') {
-        featureToCheck = 'canExportPDF';
-      } else if (['gltf', 'glb'].includes(format)) {
-        featureToCheck = 'canExport3D';
-      } else if (format === 'drawio') {
-        featureToCheck = 'canExportDrawio';
-      }
-
-      const check = await checkPlanFeature(authUser.organizationId, featureToCheck);
-      if (!check.allowed) {
-        return NextResponse.json(
-          {
-            error: `A exportação em formato ${format.toUpperCase()} é exclusiva dos planos Pro e Enterprise. O plano Free permite apenas JSON e Mermaid.`,
-            code: 'FEATURE_GATED_PLAN',
-            currentPlan: check.plan,
-            requiredPlan: 'pro',
-          },
-          { status: 403 }
-        );
-      }
+    if (isAdvancedFormat && !authUser) {
+      return NextResponse.json(
+        { error: 'Autenticação necessária para exportação em formatos avançados', code: 'AUTH_REQUIRED' },
+        { status: 401 }
+      );
     }
 
     const graph = diagram.data as any;

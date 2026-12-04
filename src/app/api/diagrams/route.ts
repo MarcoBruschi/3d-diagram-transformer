@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
-import { checkDiagramQuota } from '@/lib/server/stripe';
 import { getDiagramViewers } from '@/lib/server/presence';
 import { parsePaginationParams, buildPaginatedResponse } from '@/lib/server/pagination';
 import { invalidateSharedDiagramCache } from '@/lib/server/cache';
@@ -194,20 +193,6 @@ export async function POST(req: NextRequest) {
         targetOrgId = dbUser.organizationId;
         targetUserId = dbUser.id;
       }
-    }
-
-    // Check Plan Limits via centralized checkDiagramQuota
-    const quota = await checkDiagramQuota(targetOrgId);
-    if (!quota.allowed) {
-      return NextResponse.json(
-        {
-          error: `Limite do plano ${quota.plan.toUpperCase()} atingido (máx. ${quota.maxAllowed} diagramas). Faça upgrade para criar diagramas ilimitados.`,
-          code: 'PLAN_LIMIT_REACHED',
-          currentCount: quota.currentCount,
-          limit: quota.maxAllowed,
-        },
-        { status: 402 } // Payment Required
-      );
     }
 
     const body = await req.json();

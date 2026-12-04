@@ -4,7 +4,6 @@ import { create } from 'zustand';
 
 export type SaaSModalType =
   | 'auth'
-  | 'billing'
   | 'export'
   | 'templates'
   | 'share'

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
-import { checkDiagramQuota } from '@/lib/server/stripe';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -17,19 +16,6 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
 
     if (authUser.role === 'viewer') {
       return NextResponse.json({ error: 'Visualizadores não possuem permissão para instanciar templates' }, { status: 403 });
-    }
-
-    const quota = await checkDiagramQuota(authUser.organizationId);
-    if (!quota.allowed) {
-      return NextResponse.json(
-        {
-          error: 'Limite do plano Free atingido (máx. 3 diagramas). Faça upgrade para o plano Pro para criar diagramas ilimitados.',
-          code: 'PLAN_LIMIT_REACHED',
-          currentCount: quota.currentCount,
-          limit: quota.maxAllowed,
-        },
-        { status: 402 }
-      );
     }
 
     const template = await prisma.diagramTemplate.findUnique({

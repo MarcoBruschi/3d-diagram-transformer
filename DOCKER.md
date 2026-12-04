@@ -19,7 +19,7 @@ Este guia explica como rodar a aplicação inteira (**Next.js 3D Studio + Postgr
 Certifique-se de ter o **Docker** e o **Docker Compose** instalados (ex: Docker Desktop no Windows/macOS ou Docker Engine no Linux).
 
 ### 2. Configurar Variáveis de Ambiente (Opcional)
-Se você deseja utilizar recursos de IA (Gemini) ou pagamentos (Stripe), copie o arquivo de exemplo e preencha suas chaves:
+Se você deseja utilizar recursos de IA (Gemini), copie o arquivo de exemplo e preencha suas chaves:
 
 ```bash
 cp .env.example .env

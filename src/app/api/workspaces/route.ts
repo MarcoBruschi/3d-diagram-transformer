@@ -111,7 +111,6 @@ export async function GET(req: NextRequest) {
       id: m.organization.id,
       name: m.organization.name,
       slug: m.organization.slug,
-      plan: (m.organization.plan as 'free' | 'pro' | 'enterprise') || 'free',
       memberCount: m.organization._count?.members || m.organization._count?.users || 1,
       role: (m.role as 'admin' | 'editor' | 'viewer') || 'editor',
       isDefault: m.isDefault,
@@ -124,7 +123,6 @@ export async function GET(req: NextRequest) {
         id: authUser.organizationId || 'ws-default',
         name: 'Workspace Pessoal',
         slug: authUser.email ? authUser.email.split('@')[0] : 'workspace',
-        plan: 'free',
         memberCount: 1,
         role: (authUser.role as 'admin' | 'editor' | 'viewer') || 'admin',
         isDefault: true,
@@ -244,16 +242,12 @@ export async function POST(req: NextRequest) {
           id: targetOrg.id,
           name: targetOrg.name,
           slug: targetOrg.slug,
-          plan: targetOrg.plan,
           memberCount: targetOrg._count?.members || targetOrg._count?.users || 1,
           role: updatedUser.role,
           isDefault,
           isPersonal: isDefault,
         },
-        user: {
-          ...updatedUser,
-          plan: targetOrg.plan,
-        },
+        user: updatedUser,
       });
 
       response.cookies.set('refreshToken', refreshToken, {
@@ -311,7 +305,6 @@ export async function POST(req: NextRequest) {
           name,
           slug,
           inviteToken,
-          plan: 'free',
         },
       });
 
@@ -380,7 +373,6 @@ export async function POST(req: NextRequest) {
       id: result.organization.id,
       name: result.organization.name,
       slug: result.organization.slug,
-      plan: 'free' as const,
       memberCount: 1,
       role: 'admin' as const,
       isDefault: result.isDefault,
@@ -392,10 +384,7 @@ export async function POST(req: NextRequest) {
         success: true,
         workspace: newWorkspace,
         accessToken,
-        user: {
-          ...result.user,
-          plan: 'free',
-        },
+        user: result.user,
       },
       { status: 201 }
     );

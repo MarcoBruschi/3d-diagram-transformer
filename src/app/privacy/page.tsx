@@ -85,9 +85,6 @@ export default function PrivacyPolicyPage() {
               <li>
                 <strong>Telemetria Técnica e Performance:</strong> Métricas agregadas de hardware para calibração do WebGL (taxa de quadros FPS, contagem de nós e arestas, tempo de convergência de layout e latência de rede). Não coletamos nem logamos informações confidenciais de tráfego interno dos clientes.
               </li>
-              <li>
-                <strong>Dados Financeiros e Faturamento:</strong> As transações são processadas com certificação PCI-DSS Nível 1 pela infraestrutura segura do Stripe. O PRISM não armazena nem tem acesso a números completos de cartão de crédito ou CVV.
-              </li>
             </ul>
           </section>
 
@@ -191,8 +188,6 @@ export default function PrivacyPolicyPage() {
             <Link href="/terms" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Termos de Uso</Link>
             <span>•</span>
             <Link href="/cookies" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Política de Cookies</Link>
-            <span>•</span>
-            <Link href="/refund" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Reembolso</Link>
           </div>
         </div>
       </footer>

@@ -3,7 +3,6 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
-import { checkPlanFeature } from '@/lib/server/stripe';
 
 const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -28,20 +27,12 @@ export async function GET(req: NextRequest) {
       if (dbUser?.organizationId) targetOrgId = dbUser.organizationId;
     }
 
-    const check = await checkPlanFeature(targetOrgId, 'canUseTelemetry');
-    if (!check.allowed) {
-      return NextResponse.json(
-        { sources: [], isPro: check.allowed, plan: check.plan },
-        { status: 200 }
-      );
-    }
-
     const sources = await prisma.telemetrySource.findMany({
       where: { organizationId: targetOrgId },
       orderBy: { createdAt: 'desc' },
     });
 
-    return NextResponse.json({ sources, isPro: check.allowed, plan: check.plan });
+    return NextResponse.json({ sources });
   } catch (error) {
     console.error('[Telemetry Sources GET Error]:', error);
     return NextResponse.json({ error: 'Failed to fetch telemetry sources' }, { status: 500 });
@@ -63,19 +54,6 @@ export async function POST(req: NextRequest) {
         select: { organizationId: true },
       });
       if (dbUser?.organizationId) targetOrgId = dbUser.organizationId;
-    }
-
-    const check = await checkPlanFeature(targetOrgId, 'canUseTelemetry');
-    if (!check.allowed) {
-      return NextResponse.json(
-        {
-          error: 'Fontes de telemetria e Live Ops requerem plano Pro ou superior.',
-          code: 'FEATURE_GATED_PLAN',
-          currentPlan: check.plan,
-          requiredPlan: 'pro',
-        },
-        { status: 403 }
-      );
     }
 
     const body = await req.json();

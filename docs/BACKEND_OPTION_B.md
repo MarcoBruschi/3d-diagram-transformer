@@ -10,11 +10,8 @@ A arquitetura de backend da **Opção B** foi expandida para contemplar todo o r
 
 Configurados em [`prisma/schema.prisma`](file:///c:/Users/mabru/Documents/3d-diagram-transformer/prisma/schema.prisma):
 
-1. **`organizations` (Billing & Quotas)**:
-   - `plan`: `'free'` | `'pro'` | `'enterprise'`.
-   - `subscriptionStatus`: `'active'` | `'past_due'` | `'canceled'`.
-   - `stripeCustomerId`, `subscriptionId`, `priceId`, `currentPeriodEnd`.
-   - Regra de Negócio: No plano **Free**, limite estrito de **5 diagramas**. Criação do 6º diagrama é bloqueada com status `402 Payment Required`.
+1. **`organizations` (Multi-Tenancy)**:
+   - `slug`, `name`, `inviteToken`.
 
 2. **`diagram_comments` (Comentários Ancorados no 3D)**:
    - `nodeId`: Ancorado a um nó específico do diagrama 3D.
@@ -44,19 +41,16 @@ Configurados em [`prisma/schema.prisma`](file:///c:/Users/mabru/Documents/3d-dia
 * `POST /api/auth/register` — Cria organização, usuário admin, password hash e JWT.
 * `POST /api/auth/login` — Autenticação com rate limiting.
 * `POST /api/auth/refresh` — Rotação de tokens e validação de revogação no Redis.
-* `GET  /api/auth/me` — Perfil do usuário e detalhes do plano da organização.
+* `GET  /api/auth/me` — Perfil do usuário e detalhes da organização.
 * `POST /api/auth/logout` — Revogação de sessão no Redis.
 * `GET  /api/diagrams` — Listagem paginada e filtrada (com lazy loading do grafo JSONB).
-* `POST /api/diagrams` — Criação de diagrama (com validação de quota: máx. 5 no plano Free).
+* `POST /api/diagrams` — Criação de diagrama.
 * `GET  /api/diagrams/:id` — Recuperação completa com nós e conexões.
 * `PUT  /api/diagrams/:id` — Atualização com criação automática de histórico em `diagram_versions`.
 * `DELETE /api/diagrams/:id` — Exclusão e registro de auditoria.
 * `POST /api/diagrams/:id/duplicate` — Clonagem do diagrama.
 * `POST /api/diagrams/:id/share` — Geração de link público com token único.
 * `GET  /api/diagrams/shared/:token` — Leitura pública com cache no Redis (15 min).
-* `POST /api/billing/checkout` — Criação de sessão de checkout Stripe Pro.
-* `POST /api/billing/portal` — Portal do cliente Stripe para gestão de cartões/faturas.
-* `POST /api/billing/webhook` — Processamento de eventos de assinatura Stripe.
 
 ### Tier 2 — Diferenciadores Competitivos
 * **Multiplayer & Presença 3D**:
@@ -101,11 +95,7 @@ O SDK cliente [`src/lib/services/apiClient.ts`](file:///c:/Users/mabru/Documents
 ```typescript
 import { api } from '@/lib/services/apiClient';
 
-// 1. Upgrade de Plano
-const { url } = await api.billing.createCheckout();
-window.location.href = url;
-
-// 2. Modificação por IA (Copilot)
+// 1. Modificação por IA (Copilot)
 const result = await api.ai.copilotMutate(diagramId, "Adicione um Redis cache antes do serviço de pedidos", true);
 
 // 3. Comentários em Nós 3D

@@ -142,28 +142,11 @@ export function VersionHistoryModal() {
             </button>
           </div>
 
-          {/* STRICT PLAN GATE FOR FREE PLAN */}
           {!canUseVersionsDiff ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center my-6">
-              <div className="h-14 w-14 rounded-2xl bg-violet-500/10 border border-violet-500/30 flex items-center justify-center text-violet-500 mb-4 shadow-sm">
-                <Lock className="h-7 w-7" />
-              </div>
-              <span className="rounded-full bg-violet-500/20 text-violet-400 px-3 py-0.5 text-[10px] font-bold uppercase mb-2">
-                Exclusivo Pro & Enterprise
-              </span>
-              <h4 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-2">
-                Histórico de Versões com Visual Diff 3D
-              </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 leading-relaxed max-w-md">
-                O plano Free armazena apenas a versão ativa. Faça upgrade para o plano Pro para salvar snapshots ilimitados, restaurar versões anteriores e comparar diffs visuais em 3D.
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Histórico de versões indisponível.
               </p>
-              <button
-                onClick={() => openModal('billing')}
-                className="flex items-center gap-2 rounded-xl bg-violet-600 px-6 py-3 font-bold text-white text-xs shadow-lg shadow-violet-500/25 hover:bg-violet-500 transition-all active:scale-95"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>Desbloquear Histórico de Versões (Fazer Upgrade)</span>
-              </button>
             </div>
           ) : (
             /* Main Layout: List + Preview */

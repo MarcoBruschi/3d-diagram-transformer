@@ -109,13 +109,6 @@ export default function CookiesPage() {
                     <td className="p-3">1 Ano</td>
                   </tr>
                   <tr>
-                    <td className="p-3 font-bold text-cyan-600 dark:text-cyan-400">__stripe_mid, __stripe_sid</td>
-                    <td className="p-3">Estritamente Necessário</td>
-                    <td className="p-3">Stripe Inc.</td>
-                    <td className="p-3">Prevenção a fraudes e checkout seguro em cartões de crédito.</td>
-                    <td className="p-3">1 Ano / 30 Min</td>
-                  </tr>
-                  <tr>
                     <td className="p-3 font-bold text-cyan-600 dark:text-cyan-400">telemetry-metrics</td>
                     <td className="p-3">Telemetria & Analítico</td>
                     <td className="p-3">PRISM (Opcional)</td>
@@ -151,8 +144,6 @@ export default function CookiesPage() {
             <Link href="/privacy" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Privacidade</Link>
             <span>•</span>
             <Link href="/terms" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Termos de Uso</Link>
-            <span>•</span>
-            <Link href="/refund" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Reembolso</Link>
           </div>
         </div>
       </footer>

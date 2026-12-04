@@ -250,24 +250,6 @@ export const api = {
       request<{ comments: any[] }>(`/api/diagrams/${id}/comments`),
   },
 
-  // Tier 1.3: Plans & Stripe Billing
-  billing: {
-    createCheckout: (options?: { priceId?: string; billingCycle?: 'monthly' | 'yearly'; plan?: string }) =>
-      request<{ url: string; sessionId?: string }>('/api/billing/checkout', {
-        method: 'POST',
-        body: JSON.stringify(options || {}),
-      }),
-    sync: (sessionId?: string) =>
-      request<{ success: boolean; plan: string; message: string }>('/api/billing/sync', {
-        method: 'POST',
-        body: JSON.stringify({ sessionId }),
-      }),
-    openPortal: () =>
-      request<{ url: string }>('/api/billing/portal', {
-        method: 'POST',
-      }),
-  },
-
   // Tier 1.4 & Tier 2.7 & Tier 3.14: AI Gateway & Copilot & ADRs
   ai: {
     analyzeImage: (imageBase64: string, mimeType?: string, fileName?: string, userApiKey?: string) =>

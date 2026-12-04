@@ -78,7 +78,6 @@ export async function POST(req: NextRequest) {
         id: org.id,
         name: org.name,
         slug: org.slug,
-        plan: org.plan || 'free',
         memberCount: org._count?.users || 1,
         role: userRole,
       };
@@ -107,7 +106,6 @@ export async function POST(req: NextRequest) {
         id: workspaceId,
         name: 'Workspace Pessoal (Padrão)',
         slug: 'workspace-personal',
-        plan: 'free',
         memberCount: 1,
         role: 'admin',
       },

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
-import { checkPlanFeature } from '@/lib/server/stripe';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -28,20 +27,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const hasAccess = authUser && authUser.organizationId === diagram.organizationId;
     if (!hasAccess && !diagram.isPublic) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
-    }
-
-    // STRICT PLAN PERMISSION CHECK: Visual diff is Pro / Enterprise only, evaluated against diagram's organization
-    const check = await checkPlanFeature(diagram.organizationId, 'canUseVersionsDiff');
-    if (!check.allowed) {
-      return NextResponse.json(
-        {
-          error: 'Visual Diff de versões arquiteturais é exclusivo dos planos Pro e Enterprise.',
-          code: 'FEATURE_GATED_PLAN',
-          currentPlan: check.plan,
-          requiredPlan: 'pro',
-        },
-        { status: 403 }
-      );
     }
 
     const [ver1, ver2] = await Promise.all([

@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { AuthModal } from './AuthModal';
-import { BillingModal } from './BillingModal';
 import { ShareModal } from './ShareModal';
 import { VersionHistoryModal } from './VersionHistoryModal';
 import { ExportModal } from './ExportModal';
@@ -22,7 +21,6 @@ export function SaaSModalsHub() {
   return (
     <>
       <AuthModal />
-      <BillingModal />
       <ShareModal />
       <VersionHistoryModal />
       <ExportModal />

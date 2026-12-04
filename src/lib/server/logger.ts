@@ -16,7 +16,6 @@ const SENSITIVE_KEYS = new Set([
   'cookie',
   'creditcard',
   'cvv',
-  'stripe_signature',
 ]);
 
 /**

@@ -44,7 +44,7 @@ export function CookieConsentBanner() {
 
           {/* Description */}
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-normal mb-4">
-            Utilizamos cookies estritamente necessários para viabilizar sessões seguras e faturamento via Stripe. Com sua autorização, utilizamos também telemetria agregada para otimização de performance da engine WebGL 3D. Consulte nossa{' '}
+            Utilizamos cookies estritamente necessários para viabilizar sessões seguras. Com sua autorização, utilizamos também telemetria agregada para otimização de performance da engine WebGL 3D. Consulte nossa{' '}
             <Link
               href="/privacy"
               className="text-cyan-600 dark:text-cyan-400 underline font-semibold focus-visible:ring-2 focus-visible:ring-cyan-500 rounded"

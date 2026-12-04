@@ -337,10 +337,6 @@ export function FloatingToolbar() {
                     <button
                       onClick={() => {
                         setShowToolsMenu(false);
-                        if (!canUseTelemetry) {
-                          openModal('billing');
-                          return;
-                        }
                         toggleMonitoring();
                       }}
                       className="w-full flex items-center justify-between rounded-xl p-2 text-left hover:bg-slate-100 dark:hover:bg-[#161C2A] transition-colors"

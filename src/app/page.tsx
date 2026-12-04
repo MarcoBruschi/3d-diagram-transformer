@@ -178,15 +178,6 @@ export default function LandingPage() {
                   <span>Cookies</span>
                 </Link>
 
-                <Link
-                  href="/refund"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#1E273A] bg-white dark:bg-[#0B0E14] text-slate-700 dark:text-slate-300 hover:border-cyan-500 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-cyan-50/50 dark:hover:bg-cyan-500/10 transition-all cursor-pointer shadow-2xs focus-visible:ring-2 focus-visible:ring-cyan-500 outline-none"
-                  title="Abrir Política de Reembolso e Cancelamento"
-                >
-                  <CreditCard className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" aria-hidden="true" />
-                  <span>Reembolso</span>
-                </Link>
-
                 <div className="inline-flex items-center px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#1E273A] bg-white dark:bg-[#0B0E14] hover:border-cyan-500/60 transition-colors shadow-2xs">
                   <CookiePreferencesTrigger variant="link" />
                 </div>

@@ -499,14 +499,10 @@ export function AuthForm({ defaultTab = 'login' }: AuthFormProps) {
                     Declaro que tenho 18 anos ou mais e concordo com os{' '}
                     <Link href="/terms" target="_blank" className="text-sky-600 dark:text-sky-400 font-bold hover:underline">
                       Termos de Uso
-                    </Link>
-                    , a{' '}
-                    <Link href="/privacy" target="_blank" className="text-sky-600 dark:text-sky-400 font-bold hover:underline">
-                      Política de Privacidade
                     </Link>{' '}
                     e a{' '}
-                    <Link href="/refund" target="_blank" className="text-sky-600 dark:text-sky-400 font-bold hover:underline">
-                      Política de Reembolso
+                    <Link href="/privacy" target="_blank" className="text-sky-600 dark:text-sky-400 font-bold hover:underline">
+                      Política de Privacidade
                     </Link>. *
                   </label>
                 </div>
@@ -589,8 +585,6 @@ export function AuthForm({ defaultTab = 'login' }: AuthFormProps) {
           <Link href="/terms" className="hover:text-sky-600 dark:hover:text-sky-400">Termos</Link>
           <span>•</span>
           <Link href="/cookies" className="hover:text-sky-600 dark:hover:text-sky-400">Cookies</Link>
-          <span>•</span>
-          <Link href="/refund" className="hover:text-sky-600 dark:hover:text-sky-400">Reembolso</Link>
         </div>
       </footer>
     </div>

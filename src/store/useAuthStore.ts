@@ -4,7 +4,6 @@ import { create } from 'zustand';
 import { api, setAccessToken, getAccessToken } from '@/lib/services/apiClient';
 
 export type UserRole = 'admin' | 'editor' | 'viewer';
-export type SaaSPlan = 'free' | 'pro' | 'enterprise';
 
 export interface SaaSUser {
   id: string;
@@ -12,14 +11,12 @@ export interface SaaSUser {
   email: string;
   avatarUrl?: string;
   role: UserRole;
-  plan: SaaSPlan;
 }
 
 export interface Workspace {
   id: string;
   name: string;
   slug: string;
-  plan: SaaSPlan;
   memberCount: number;
   role: UserRole;
   isPersonal?: boolean;
@@ -40,7 +37,6 @@ interface AuthStore {
   logout: () => Promise<void>;
   switchWorkspace: (workspaceId: string) => Promise<void> | void;
   updateProfile: (data: { name?: string; avatarUrl?: string; currentPassword?: string; newPassword?: string }) => Promise<void>;
-  updatePlan: (plan: SaaSPlan) => void;
   updateUserRole: (role: UserRole) => void;
   clearAuthError: () => void;
 }
@@ -113,7 +109,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           email: u.email,
           avatarUrl: u.avatarUrl || u.avatar,
           role: (u.role as UserRole) || 'editor',
-          plan: (u.organization?.plan as SaaSPlan) || (u.plan as SaaSPlan) || 'free',
         };
 
         // Fetch workspaces from API to maintain [ Workspace Pessoal (Padrão) ] and [ Workspaces Adicionados ]
@@ -125,7 +120,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
               id: w.id,
               name: w.name,
               slug: w.slug,
-              plan: (w.plan as SaaSPlan) || 'free',
               memberCount: w.memberCount || 1,
               role: (w.role as UserRole) || 'editor',
               isPersonal: false,
@@ -157,7 +151,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
             id: u.organization?.id || u.organizationId || `ws-personal-${mappedUser.id}`,
             name: personalWsName,
             slug: 'workspace-personal',
-            plan: mappedUser.plan,
             memberCount: 1,
             role: mappedUser.role,
             isPersonal: true,
@@ -235,7 +228,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       if (res && res.accessToken) {
         setAccessToken(res.accessToken);
         const u = res.user || {};
-        const userPlan = (u.plan as SaaSPlan) || 'free';
         const userRole = (u.role as UserRole) || role;
         const loggedUser: SaaSUser = {
           id: u.id || `usr-${Date.now()}`,
@@ -243,13 +235,11 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           email: u.email || email,
           avatarUrl: u.avatarUrl || u.avatar,
           role: userRole,
-          plan: userPlan,
         };
         const ws: Workspace = {
           id: u.organizationId || `ws-${Date.now()}`,
           name: u.organizationName || u.organization?.name || `${email.split('@')[0]}'s Workspace`,
           slug: 'org-main',
-          plan: userPlan,
           memberCount: 1,
           role: userRole,
         };
@@ -288,7 +278,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           id: res.workspace.id,
           name: res.workspace.name,
           slug: res.workspace.slug,
-          plan: (res.workspace.plan as SaaSPlan) || 'free',
           memberCount: res.workspace.memberCount || 1,
           role: (res.workspace.role as UserRole) || 'editor',
         };
@@ -300,7 +289,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           return {
             currentWorkspace: newWs,
             workspaces: [newWs, ...filtered],
-            user: state.user ? { ...state.user, role: newWs.role, plan: newWs.plan } : null,
+            user: state.user ? { ...state.user, role: newWs.role } : null,
           };
         });
       }
@@ -322,7 +311,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         id: wsData?.id || `ws-${Date.now()}`,
         name: wsData?.name || name,
         slug: wsData?.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        plan: (wsData?.plan as SaaSPlan) || get().currentWorkspace?.plan || 'free',
         memberCount: wsData?.memberCount || 1,
         role: (wsData?.role as UserRole) || 'admin',
       };
@@ -334,7 +322,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         return {
           currentWorkspace: newWs,
           workspaces: [newWs, ...filtered],
-          user: state.user ? { ...state.user, role: newWs.role, plan: newWs.plan } : null,
+          user: state.user ? { ...state.user, role: newWs.role } : null,
         };
       });
       return newWs;
@@ -343,7 +331,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         id: `ws-${Date.now()}`,
         name,
         slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        plan: get().currentWorkspace?.plan || 'free',
         memberCount: 1,
         role: 'admin',
       };
@@ -369,7 +356,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       if (res && res.accessToken) {
         setAccessToken(res.accessToken);
         const u = res.user || {};
-        const userPlan = (u.plan as SaaSPlan) || 'free';
         const userRole = (u.role as UserRole) || (inviteCode ? 'editor' : 'admin');
         const registeredUser: SaaSUser = {
           id: u.id || `usr-${Date.now()}`,
@@ -377,13 +363,11 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           email: u.email || email,
           avatarUrl: u.avatarUrl || u.avatar,
           role: userRole,
-          plan: userPlan,
         };
         const ws: Workspace = {
           id: u.organizationId || `ws-${Date.now()}`,
           name: orgName || (inviteCode ? 'Workspace Compartilhado' : `${name}'s Workspace`),
           slug: 'org-main',
-          plan: userPlan,
           memberCount: inviteCode ? 2 : 1,
           role: userRole,
         };
@@ -444,7 +428,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       localStorage.setItem('diag_workspace', JSON.stringify(ws));
     }
     set((state) => {
-      const updatedUser = state.user ? { ...state.user, role: ws.role, plan: ws.plan } : null;
+      const updatedUser = state.user ? { ...state.user, role: ws.role } : null;
       if (updatedUser && typeof window !== 'undefined') {
         localStorage.setItem('diag_user', JSON.stringify(updatedUser));
       }
@@ -470,7 +454,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
             id: w.id,
             name: w.name,
             slug: w.slug,
-            plan: (w.plan as SaaSPlan) || 'free',
             memberCount: w.memberCount || 1,
             role: (w.role as UserRole) || 'editor',
             isPersonal: false,
@@ -482,13 +465,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     } catch (err) {
       console.warn('[switchWorkspace API Error]:', err);
     }
-  },
-
-  updatePlan: (plan: SaaSPlan) => {
-    set((state) => ({
-      user: state.user ? { ...state.user, plan } : null,
-      currentWorkspace: state.currentWorkspace ? { ...state.currentWorkspace, plan } : null,
-    }));
   },
 
   updateUserRole: (role: UserRole) => {
@@ -507,7 +483,6 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           email: res.user.email || state.user?.email || '',
           avatarUrl: res.user.avatarUrl,
           role: res.user.role || state.user?.role || 'editor',
-          plan: res.user.plan || state.user?.plan || 'free',
         };
         if (typeof window !== 'undefined') {
           localStorage.setItem('diag_user', JSON.stringify(updatedUser));

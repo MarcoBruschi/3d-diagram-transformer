@@ -154,8 +154,6 @@ export default function TermsPage() {
             <Link href="/privacy" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Privacidade</Link>
             <span>•</span>
             <Link href="/cookies" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Cookies</Link>
-            <span>•</span>
-            <Link href="/refund" className="hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors">Reembolso</Link>
           </div>
         </div>
       </footer>

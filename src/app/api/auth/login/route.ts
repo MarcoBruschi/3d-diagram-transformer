@@ -64,12 +64,28 @@ export async function POST(req: NextRequest) {
       });
 
       if (invitedOrg && invitedOrg.id !== user.organizationId) {
-        await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            organizationId: invitedOrg.id,
-            role: 'editor',
-          },
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({
+            where: { id: user.id },
+            data: {
+              organizationId: invitedOrg.id,
+              role: 'editor',
+            },
+          });
+          await tx.organizationMember.upsert({
+            where: {
+              uq_org_member: {
+                organizationId: invitedOrg.id,
+                userId: user.id,
+              },
+            },
+            update: { role: 'editor' },
+            create: {
+              organizationId: invitedOrg.id,
+              userId: user.id,
+              role: 'editor',
+            },
+          });
         });
         activeOrgId = invitedOrg.id;
         activeRole = 'editor';
@@ -105,10 +121,9 @@ export async function POST(req: NextRequest) {
         email: user.email,
         name: user.name,
         avatarUrl: user.avatarUrl,
-        role: user.role,
-        organizationId: user.organization.id,
-        organizationName: user.organization.name,
-        plan: user.organization.plan,
+        role: activeRole,
+        organizationId: targetOrg.id,
+        organizationName: targetOrg.name,
       },
       accessToken,
     });

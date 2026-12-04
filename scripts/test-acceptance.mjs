@@ -160,29 +160,30 @@ async function runTests() {
       }),
     });
     const data = await res.json();
-    if (res.status === 402 && data.code === 'PLAN_LIMIT_REACHED') {
-      pass(`Plan limit blocked 4th diagram -> 402 Payment Required (${data.code}: ${data.error})`);
+    if (res.status === 201 && data.diagram?.id) {
+      diagramIds.push(data.diagram.id);
+      pass(`Created diagram #4 without plan limit -> 201 Created`);
     } else {
-      fail('Expected 402 PLAN_LIMIT_REACHED, got:', { status: res.status, body: data });
+      fail('Expected 201 Created for 4th diagram, got:', { status: res.status, body: data });
     }
   } catch (err) {
-    fail('Error testing 402 plan limit', err.message);
+    fail('Error creating 4th diagram', err.message);
   }
 
-  // BUG-003: Attempt duplicate diagram on Free plan when limit reached -> Expect 402 PLAN_LIMIT_REACHED
+  // Attempt duplicate diagram -> Expect 201 Created
   try {
     const res = await fetch(`${BASE_URL}/api/diagrams/${diagramIds[0]}/duplicate`, {
       method: 'POST',
       headers: authHeaders,
     });
     const data = await res.json();
-    if (res.status === 402 && data.code === 'PLAN_LIMIT_REACHED') {
-      pass(`[BUG-003] Duplicate quota check blocked on Free plan -> 402 Payment Required (${data.code})`);
+    if (res.status === 201 && data.diagram?.id) {
+      pass(`Duplicate diagram succeeded -> 201 Created`);
     } else {
-      fail('[BUG-003] Expected duplicate to return 402 PLAN_LIMIT_REACHED, got:', { status: res.status, body: data });
+      fail('Expected duplicate to return 201 Created, got:', { status: res.status, body: data });
     }
   } catch (err) {
-    fail('[BUG-003] Error testing duplicate quota', err.message);
+    fail('Error testing duplicate diagram', err.message);
   }
 
   // BUG-001: Verify fast listing returns faithful nodeCount
@@ -241,80 +242,7 @@ async function runTests() {
     fail('[BUG-007] Error testing share token revocation', err.message);
   }
 
-  // 6. Stripe Webhook & Pro Upgrade
-  section('5. Stripe Webhook Billing & Plan Upgrade');
-  try {
-    const webhookPayload = {
-      id: `evt_test_${Date.now()}`,
-      object: 'event',
-      type: 'checkout.session.completed',
-      data: {
-        object: {
-          id: `cs_test_${Date.now()}`,
-          customer: `cus_test_${Date.now()}`,
-          subscription: `sub_test_${Date.now()}`,
-          metadata: {
-            organizationId: orgId,
-          },
-        },
-      },
-    };
-
-    const rawBody = JSON.stringify(webhookPayload);
-    let secret = process.env.STRIPE_WEBHOOK_SECRET;
-    if (!secret && fs.existsSync('.env')) {
-      const match = fs.readFileSync('.env', 'utf-8').match(/STRIPE_WEBHOOK_SECRET=([^\r\n]+)/);
-      if (match) secret = match[1].trim();
-    }
-    if (!secret) {
-      secret = 'whsec_local_acceptance_test_mock_only';
-    }
-
-    const timestampHeader = Math.floor(Date.now() / 1000);
-    const signature = crypto.createHmac('sha256', secret).update(`${timestampHeader}.${rawBody}`).digest('hex');
-    const stripeSignature = `t=${timestampHeader},v1=${signature}`;
-
-    const res = await fetch(`${BASE_URL}/api/billing/webhook`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'stripe-signature': stripeSignature,
-      },
-      body: rawBody,
-    });
-    const data = await res.json();
-    if (res.status === 200 && data.received) {
-      pass(`Stripe Webhook processed checkout.session.completed for org ${orgId}`);
-    } else {
-      fail('Webhook processing failed', data);
-    }
-  } catch (err) {
-    fail('Webhook error', err.message);
-  }
-
-  // Retry 4th Diagram creation after upgrade -> Expect 201 Created
-  try {
-    const res = await fetch(`${BASE_URL}/api/diagrams`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({
-        name: `Architecture Diagram #4 (Pro Unlocked)`,
-        description: `Successfully unlocked under Pro subscription`,
-        data: { nodes: [{ id: 'k8s-pod', name: 'Auth Pod', type: 'container' }], connections: [] },
-      }),
-    });
-    const data = await res.json();
-    if (res.status === 201 && data.diagram?.id) {
-      diagramIds.push(data.diagram.id);
-      pass(`Created diagram #4 under Pro plan -> 201 Created (Quota Unlocked!)`);
-    } else {
-      fail('Failed to create 4th diagram after Pro upgrade', data);
-    }
-  } catch (err) {
-    fail('Error creating 4th diagram after upgrade', err.message);
-  }
-
-  // 7. Diagram Versioning & Structural Diff
+  // 6. Diagram Versioning & Structural Diff
   section('6. Diagram Versioning & Structural Diff');
   const targetDiagramId = diagramIds[0];
   try {

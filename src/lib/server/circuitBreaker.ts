@@ -1,6 +1,6 @@
 /**
  * Circuit Breaker pattern implementation to prevent cascading outages
- * and thread starvation during third-party API degradations (e.g. Gemini API, Stripe).
+ * and thread starvation during third-party API degradations (e.g. Gemini API).
  */
 
 export interface CircuitBreakerOptions {
@@ -88,10 +88,4 @@ export const geminiCircuitBreaker = new CircuitBreaker('gemini-api', {
   failureThreshold: 5,
   resetTimeoutMs: 30000,
   timeoutMs: 25000,
-});
-
-export const stripeCircuitBreaker = new CircuitBreaker('stripe-api', {
-  failureThreshold: 5,
-  resetTimeoutMs: 20000,
-  timeoutMs: 15000,
 });

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useAuthStore, UserRole, SaaSPlan } from '@/store/useAuthStore';
+import { useAuthStore, UserRole } from '@/store/useAuthStore';
 import { useSaaSModalsStore } from '@/store/useSaaSModalsStore';
 import {
   X,
@@ -270,9 +270,6 @@ export function AuthModal() {
                     <span className="rounded bg-sky-500/20 text-sky-400 px-1.5 py-0.5 text-[10px] font-bold uppercase">
                       {user.role}
                     </span>
-                    <span className="rounded bg-amber-500/20 text-amber-400 px-1.5 py-0.5 text-[10px] font-bold uppercase">
-                      Plano {user.plan}
-                    </span>
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">{user.email}</p>
                   <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
@@ -422,15 +419,7 @@ export function AuthModal() {
               </div>
 
               {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  onClick={() => openModal('billing')}
-                  className="flex items-center gap-1.5 text-xs text-sky-400 hover:underline min-h-[44px] py-1"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Gerenciar Assinatura & Faturamento</span>
-                </button>
-
+              <div className="flex flex-col sm:flex-row items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <button
                   onClick={() => {
                     logout();
@@ -468,9 +457,6 @@ export function AuthModal() {
                       <div>
                         <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                           <span>{ws.name}</span>
-                          <span className="text-[9px] uppercase px-1.5 py-0.2 rounded bg-slate-700 text-slate-300">
-                            {ws.plan}
-                          </span>
                         </div>
                         <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-2 mt-0.5">
                           <span>{ws.memberCount} colaboradores</span>

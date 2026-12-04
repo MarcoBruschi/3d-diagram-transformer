@@ -36,12 +36,11 @@ export function TeamWorkspaceModal() {
     : '';
 
   const [isLoading, setIsLoading] = useState(false);
-  const [workspace, setWorkspace] = useState<{ id: string; name: string; slug: string; plan: string } | null>(
+  const [workspace, setWorkspace] = useState<{ id: string; name: string; slug: string } | null>(
     currentWorkspace ? {
       id: currentWorkspace.id,
       name: currentWorkspace.name,
       slug: currentWorkspace.slug,
-      plan: currentWorkspace.plan,
     } : null
   );
   const [members, setMembers] = useState<Array<{ id: string; name: string; email: string; role: string; createdAt: string }>>([]);
@@ -79,7 +78,6 @@ export function TeamWorkspaceModal() {
         id: currentWorkspace.id,
         name: currentWorkspace.name,
         slug: currentWorkspace.slug,
-        plan: currentWorkspace.plan,
       });
     }
   }, [currentWorkspace]);
@@ -231,9 +229,6 @@ export function TeamWorkspaceModal() {
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                   <span>Equipe & Membros do Workspace</span>
-                  <span className="rounded bg-sky-500/10 border border-sky-500/30 px-2 py-0.5 text-[10px] text-sky-500 font-semibold uppercase">
-                    {workspace?.plan || 'Free'}
-                  </span>
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {workspace?.name || 'Workspace Principal'} • Adicione colegas para colaborar nos mesmos diagramas

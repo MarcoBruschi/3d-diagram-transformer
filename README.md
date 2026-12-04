@@ -17,7 +17,7 @@
 
 ## 🌟 O que é o PRISM?
 
-O **PRISM** é uma plataforma SaaS de engenharia visual que converte arquiteturas de software, esquemáticos de nuvem e topologias de rede em **espaços tridimensionais cinemáticos a 60 FPS**.
+O **PRISM** é uma plataforma de engenharia visual que converte arquiteturas de software, esquemáticos de nuvem e topologias de rede em **espaços tridimensionais cinemáticos a 60 FPS**, com todas as funcionalidades liberadas sem assinaturas ou paywalls.
 
 Utilizando raciocínio espacial multimodal do **Google Gemini 2.5 Flash Vision**, o PRISM interpreta imagens de arquiteturas desenhadas à mão, exportações de ferramentas como Draw.io, arquivos Mermaid ou manifests Docker Compose, instanciando componentes com malhas tridimensionais, feixes de partículas e telemetria ao vivo.
 
@@ -28,7 +28,7 @@ Utilizando raciocínio espacial multimodal do **Google Gemini 2.5 Flash Vision**
 ### 1. Ingestão Inteligente e Multimodal
 - **Visão Computacional por IA**: Carregue imagens (PNG, JPG, SVG, WEBP). O **Google Gemini 2.5 Flash Vision** identifica nós, estereótipos, topologias e caixas de contenção com precisão geométrica.
 - **Parsers Estruturados Nativos**: Suporte completo a **Draw.io XML (`<mxGraphModel>`)**, **Mermaid.js**, **Docker Compose YAML** e **JSON estruturado**.
-- **Validação Estrita de Chaves**: Proteção de cota e diagnóstico em tempo real sem geração de mocks falsos.
+- **Validação Estrita de Chaves**: Validação e diagnóstico em tempo real sem geração de mocks falsos.
 
 ### 2. Estúdio 3D Cinemático & Modos de Visualização
 - **Navegação Orbital 360°**: Câmera livre sem limites angulares, enquadramento dinâmico por *bounding box* e presets táticos (*Overview*, *Top-Down*, *Isometric*).
@@ -74,7 +74,6 @@ Utilizando raciocínio espacial multimodal do **Google Gemini 2.5 Flash Vision**
 | **Banco de Dados** | PostgreSQL 16 (Supabase) + Prisma ORM 6.4 | Persistência relacional, migrations e RLS |
 | **Cache & Pub/Sub**| Redis 7 (Upstash Serverless com TLS) | Rate limiting atômico, sessões JWT e multiplayer |
 | **IA & Visão** | Google Gemini 2.5 Flash Vision API | Interpretação espacial e copilot de arquitetura |
-| **Billing** | Stripe Node.js SDK | Checkout e webhooks com assinatura criptográfica |
 | **Deploy** | Vercel Edge & Serverless Functions | Hospedagem global de alta disponibilidade |
 
 ---
@@ -85,7 +84,8 @@ Utilizando raciocínio espacial multimodal do **Google Gemini 2.5 Flash Vision**
 - **Proteção contra Injeções**: Sanitização estrita contra XML Injection (XXE/XSS) em exportações Draw.io e queries parametrizadas no Prisma.
 - **Serverless Warm Connection Pooling**: O PrismaClient e o RedisClient são preservados em `globalThis` para reaproveitamento em warm lambdas na Vercel.
 - **Content Security Policy (CSP)**: Headers HTTP restritos contra Clickjacking (`X-Frame-Options: DENY`), MIME-sniffing e canais não-criptografados.
-- **Conformidade LGPD / GDPR**: Banner de consentimento de cookies com controle granular e páginas legais (`/privacy`, `/terms`, `/cookies`, `/refund`).
+- **OAuth CSRF & Convites Seguros**: Proteção estrita de `state`/`nonce` em fluxos OAuth (GitHub/Google) e validação de convites exclusivamente por `inviteToken` secreto.
+- **Conformidade LGPD / GDPR**: Banner de consentimento de cookies com controle granular e páginas legais (`/privacy`, `/terms`, `/cookies`).
 
 ---
 
@@ -130,7 +130,7 @@ Acesse [http://localhost:3000](http://localhost:3000) no seu navegador.
 
 ## 🧪 Suíte de Testes Automatizados
 
-Para rodar a bateria de testes de aceitação de ponta a ponta (12 cenários de autenticação, cotas, templates, ADRs, exports e mutações multiplayer):
+Para rodar a bateria de testes de aceitação de ponta a ponta (cenários de autenticação, diagramas, templates, ADRs, exports e mutações multiplayer):
 
 ```bash
 npm run test:acceptance

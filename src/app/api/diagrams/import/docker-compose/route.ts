@@ -4,7 +4,6 @@ import { getAuthUser } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
 import { parseDockerComposeToDiagram, parseDockerCompose, validateYamlSafety, sanitizeYamlText } from '@/lib/parsers/dockerComposeParser';
 import { prisma } from '@/lib/server/db';
-import { checkDiagramQuota } from '@/lib/server/stripe';
 
 export const dynamic = 'force-dynamic';
 
@@ -89,18 +88,6 @@ export async function POST(req: NextRequest) {
       if (authUser.role === 'viewer') {
         return NextResponse.json(
           { error: 'Visualizadores não possuem permissão para criar ou importar novos diagramas.' },
-          { status: 403 }
-        );
-      }
-
-      // Check organization quota
-      const quota = await checkDiagramQuota(authUser.organizationId);
-      if (!quota.allowed) {
-        return NextResponse.json(
-          {
-            error: `Limite do plano ${quota.plan.toUpperCase()} atingido (máx. ${quota.maxAllowed} diagramas). Faça upgrade para criar novos diagramas.`,
-            code: 'PLAN_LIMIT_REACHED',
-          },
           { status: 403 }
         );
       }

@@ -19,7 +19,6 @@ async function main() {
         name: 'Starter Organization',
         slug: 'starter-workspace',
         inviteToken: 'inv_starter_workspace_default',
-        plan: 'free',
       },
     });
 

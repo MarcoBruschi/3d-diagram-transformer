@@ -360,16 +360,7 @@ export function ExportModal() {
                     </>
                   )}
                 </button>
-              ) : (
-                <button
-                  onClick={() => openModal('billing')}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 py-3 font-bold text-amber-500 hover:bg-amber-500/20 transition-all text-xs"
-                  title="Disponível nos planos Pro e Enterprise"
-                >
-                  <Lock className="h-4 w-4 text-amber-500" />
-                  <span>Exportação .GLB / .glTF — Disponível nos Planos Pro & Enterprise (Fazer Upgrade)</span>
-                </button>
-              )}
+              ) : null}
             </div>
           )}
 
@@ -377,12 +368,8 @@ export function ExportModal() {
           {activeTab === 'code' && (
             <div className="space-y-3">
               <div
-                onClick={canExportDrawio ? exportDrawio : () => openModal('billing')}
-                className={`flex items-center justify-between p-3.5 rounded-xl border transition-all ${
-                  canExportDrawio
-                    ? 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 hover:border-sky-500 cursor-pointer'
-                    : 'border-amber-500/30 bg-amber-500/5 hover:bg-amber-500/10 cursor-pointer'
-                }`}
+                onClick={exportDrawio}
+                className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 hover:border-sky-500 cursor-pointer transition-all"
               >
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
@@ -510,15 +497,7 @@ export function ExportModal() {
                   <FileText className="h-4 w-4" />
                   <span>Gerar e Baixar Relatório de Arquitetura (.md / PDF)</span>
                 </button>
-              ) : (
-                <button
-                  onClick={() => openModal('billing')}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 py-3 font-bold text-amber-500 hover:bg-amber-500/20 transition-all text-xs"
-                >
-                  <Lock className="h-4 w-4 text-amber-500" />
-                  <span>Relatórios IA & PDF — Exclusivo dos Planos Pro & Enterprise (Fazer Upgrade)</span>
-                </button>
-              )}
+              ) : null}
             </div>
           )}
         </motion.div>

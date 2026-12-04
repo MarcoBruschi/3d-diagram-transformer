@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthUser } from '@/lib/server/auth';
 import { redis } from '@/lib/server/redis';
-import { checkPlanFeature } from '@/lib/server/stripe';
 import { prisma } from '@/lib/server/db';
 
 const CameraSyncSchema = z.object({
@@ -100,17 +99,6 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         select: { organizationId: true },
       });
       if (dbUser?.organizationId) userOrgId = dbUser.organizationId;
-    }
-
-    const check = await checkPlanFeature(userOrgId, 'canCollaborate');
-    if (!check.allowed) {
-      return NextResponse.json(
-        {
-          error: 'Modo Apresentador e controle de câmera ao vivo requerem plano Pro ou superior',
-          code: 'FEATURE_GATED_PLAN',
-        },
-        { status: 403 }
-      );
     }
 
     // STRICT OWNERSHIP CHECK: Presenter must belong to diagram's organization

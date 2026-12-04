@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
     }
 
     const cookieNonce = req.cookies.get('github_oauth_nonce')?.value;
-    if (cookieNonce && parsedState.nonce && cookieNonce !== parsedState.nonce) {
+    if (!cookieNonce || !parsedState.nonce || cookieNonce !== parsedState.nonce) {
       console.warn('[GitHub OAuth CSRF Error]: Nonce retornado não corresponde ao cookie');
       const loginUrl = new URL('/login', origin);
       loginUrl.searchParams.set('error', 'oauth_csrf_invalid');
@@ -175,11 +175,8 @@ export async function GET(req: NextRequest) {
         targetRole = roleMatch[1] as 'admin' | 'editor' | 'viewer';
       }
 
-      const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(rawInvite);
       const inviteOrg = await prisma.organization.findFirst({
-        where: isUuid
-          ? { OR: [{ id: rawInvite }, { inviteToken: rawInvite }, { slug: rawInvite }] }
-          : { OR: [{ inviteToken: rawInvite }, { slug: rawInvite }] },
+        where: { inviteToken: rawInvite },
       });
       if (inviteOrg) {
         targetOrgId = inviteOrg.id;
@@ -214,7 +211,6 @@ export async function GET(req: NextRequest) {
           name: `${githubName}'s Workspace`,
           slug: orgSlug,
           inviteToken,
-          plan: 'free',
         },
       });
 

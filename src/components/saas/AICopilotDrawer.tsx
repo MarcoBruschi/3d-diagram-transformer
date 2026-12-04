@@ -213,25 +213,9 @@ export function AICopilotDrawer() {
 
         {!canUseCopilot ? (
           <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
-            <div className="h-12 w-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 mb-4 shadow-sm">
-              <Lock className="h-6 w-6" />
-            </div>
-            <span className="rounded-full bg-amber-500/20 text-amber-500 px-3 py-0.5 text-[10px] font-bold uppercase mb-2">
-              Recurso Pro & Enterprise
-            </span>
-            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-2">
-              AI Copilot para Otimização de Arquitetura
-            </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 leading-relaxed max-w-xs">
-              Converse com sua topologia 3D, receba recomendações de resiliência em tempo real e aplique mutações com inteligência artificial.
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              AI Copilot indisponível no momento.
             </p>
-            <button
-              onClick={() => openModal('billing')}
-              className="flex items-center gap-2 rounded-xl bg-sky-600 px-5 py-2.5 font-bold text-white text-xs shadow-lg shadow-sky-500/25 hover:bg-sky-500 transition-all active:scale-95"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>Fazer Upgrade para Pro (R$ 69/mês)</span>
-            </button>
           </div>
         ) : (
           <>

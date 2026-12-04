@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
 import { checkRateLimit } from '@/lib/server/ratelimit';
-import { checkDiagramQuota } from '@/lib/server/stripe';
 
 export const dynamic = 'force-dynamic';
 
@@ -136,28 +135,9 @@ export async function POST(req: NextRequest) {
       select: { id: true },
     });
     const existingIdSet = new Set(existingDiagrams.map((d) => d.id));
-
-    // Calculate how many drafts represent brand new diagram creations
     const newDiagramsCount = drafts.filter((d) => !d.id || !existingIdSet.has(d.id)).length;
 
-    if (newDiagramsCount > 0) {
-      const quota = await checkDiagramQuota(targetOrgId);
-      if (quota.currentCount + newDiagramsCount > quota.maxAllowed) {
-        return NextResponse.json(
-          {
-            error: `A sincronização excede o limite de diagramas permitido pelo seu plano (${quota.currentCount}/${quota.maxAllowed} diagramas no plano ${quota.plan.toUpperCase()}). Faça upgrade para sincronizar diagramas ilimitados.`,
-            code: 'PLAN_LIMIT_REACHED',
-            currentCount: quota.currentCount,
-            attemptedNew: newDiagramsCount,
-            maxAllowed: quota.maxAllowed,
-            plan: quota.plan,
-          },
-          { status: 402 }
-        );
-      }
-    }
-
-    // 6. Process synchronization in an atomic database transaction
+    // 5. Process synchronization in an atomic database transaction
     const results = await prisma.$transaction(async (tx) => {
       const syncedDiagrams = [];
 

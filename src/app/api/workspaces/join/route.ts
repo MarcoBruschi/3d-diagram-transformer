@@ -71,24 +71,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isUuid = UUID_REGEX.test(rawCode);
-
-    // Find target organization by inviteToken, slug, or id (UUID)
+    // Find target organization strictly by secret inviteToken
     const org = await prisma.organization.findFirst({
-      where: isUuid
-        ? {
-            OR: [
-              { id: rawCode },
-              { inviteToken: rawCode },
-              { slug: rawCode },
-            ],
-          }
-        : {
-            OR: [
-              { inviteToken: rawCode },
-              { slug: rawCode },
-            ],
-          },
+      where: {
+        inviteToken: rawCode,
+      },
       include: {
         users: {
           select: { id: true, email: true, name: true, role: true },
@@ -234,7 +221,6 @@ export async function POST(req: NextRequest) {
         id: org.id,
         name: org.name,
         slug: org.slug,
-        plan: org.plan,
         memberCount: Math.max(memberCount, 1),
         role: updatedUser.role,
         isDefault: false,

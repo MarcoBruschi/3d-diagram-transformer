@@ -87,7 +87,7 @@ export function StudioHeader() {
     closeAllDropdowns();
     rawOpenModal(modal, payload);
   };
-  const { canEdit, isFree, plan, role, canUseMultiplayer, canUseTelemetry } = useFeatureGating();
+  const { canEdit, role, canUseMultiplayer, canUseTelemetry } = useFeatureGating();
   const isMonitoringActive = useLiveMonitoringStore((s) => s.isMonitoringActive);
   const toggleMonitoring = () => {
     closeAllDropdowns();
@@ -436,7 +436,7 @@ export function StudioHeader() {
                               {personalWorkspace.name}
                             </div>
                             <div className="text-[10px] text-slate-500 truncate">
-                              {personalWorkspace.plan.toUpperCase()} • Espaço Pessoal
+                              Espaço Pessoal
                             </div>
                           </div>
                         </div>
@@ -501,7 +501,7 @@ export function StudioHeader() {
                                   {ws.name}
                                 </div>
                                 <div className="text-[10px] text-slate-500">
-                                  {ws.memberCount} membro{ws.memberCount > 1 ? 's' : ''} • {ws.plan}
+                                  {ws.memberCount} membro{ws.memberCount > 1 ? 's' : ''}
                                 </div>
                               </div>
                             </div>
@@ -1044,18 +1044,7 @@ export function StudioHeader() {
                 </div>
               )}
             </div>
-          ) : (
-            <button
-              onClick={() => openModal('billing')}
-              className="hidden md:flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/40 px-2 py-1 text-slate-500 hover:border-amber-500/50 hover:text-amber-500 transition-colors"
-              title="Colaboração multiplayer em tempo real requer plano Pro ou Enterprise"
-            >
-              <Users className="h-3.5 w-3.5 text-slate-400" />
-              <span className="text-[10px] font-semibold flex items-center gap-1 hidden sm:inline">
-                Multiplayer <Lock className="h-2.5 w-2.5 text-amber-500" />
-              </span>
-            </button>
-          )}
+          ) : null}
 
           {isAuthenticated && (
             <>
@@ -1184,9 +1173,6 @@ export function StudioHeader() {
                         <span className="rounded bg-sky-500/20 text-sky-400 px-1 text-[9px] font-bold uppercase">
                           {user?.role}
                         </span>
-                        <span className="rounded bg-amber-500/20 text-amber-400 px-1 text-[9px] font-bold uppercase">
-                          Plano {user?.plan}
-                        </span>
                       </div>
                     </div>
 
@@ -1292,17 +1278,6 @@ export function StudioHeader() {
 
                     {/* SaaS Actions */}
                     <div className="space-y-0.5">
-                      <button
-                        onClick={() => {
-                          openModal('billing');
-                          setShowUserDropdown(false);
-                        }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300 text-left min-h-[40px]"
-                      >
-                        <CreditCard className="h-3.5 w-3.5 text-amber-400" />
-                        <span>Planos & Faturamento (Stripe)</span>
-                      </button>
-
                       <button
                         onClick={() => {
                           openModal('versions');
@@ -1453,7 +1428,7 @@ export function StudioHeader() {
                           </div>
                         </div>
                         <span className="rounded bg-sky-500/20 text-sky-400 px-1.5 py-0.5 text-[9px] font-bold uppercase shrink-0">
-                          {user.plan || 'Free'}
+                          {user.role}
                         </span>
                       </div>
 
@@ -1597,10 +1572,6 @@ export function StudioHeader() {
                     <button
                       onClick={() => {
                         setShowMobileActionsMenu(false);
-                        if (!canUseTelemetry) {
-                          openModal('billing');
-                          return;
-                        }
                         toggleMonitoring();
                       }}
                       className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300 text-left min-h-[44px]"
@@ -1740,17 +1711,6 @@ export function StudioHeader() {
                       <span className="text-xs font-medium">Importar Diagrama (JSON / Code)</span>
                     </button>
                   )}
-
-                  <button
-                    onClick={() => {
-                      setShowMobileActionsMenu(false);
-                      openModal('billing');
-                    }}
-                    className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300 text-left min-h-[44px]"
-                  >
-                    <CreditCard className="h-4 w-4 text-amber-500 shrink-0" />
-                    <span className="text-xs font-medium">Assinatura & Planos SaaS</span>
-                  </button>
                 </div>
 
                 {/* 6. Logout */}

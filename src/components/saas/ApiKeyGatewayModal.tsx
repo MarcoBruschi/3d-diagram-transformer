@@ -33,9 +33,8 @@ interface TelemetrySourceItem {
 export function ApiKeyGatewayModal() {
   const activeModal = useSaaSModalsStore((s) => s.activeModal);
   const closeModal = useSaaSModalsStore((s) => s.closeModal);
-  const openModal = useSaaSModalsStore((s) => s.openModal);
   const user = useAuthStore((s) => s.user);
-  const { isFree, canUseTelemetry } = useFeatureGating();
+  const { canUseTelemetry } = useFeatureGating();
 
   const [keys, setKeys] = useState<TelemetrySourceItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -49,7 +48,7 @@ export function ApiKeyGatewayModal() {
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<TelemetrySourceItem | null>(null);
 
   const fetchKeys = useCallback(async () => {
-    if (isFree || !canUseTelemetry) {
+    if (!canUseTelemetry) {
       setKeys([]);
       setIsLoading(false);
       return;
@@ -62,20 +61,12 @@ export function ApiKeyGatewayModal() {
         setKeys(res.sources);
       }
     } catch (err: any) {
-      const isGated =
-        err?.message?.includes('plano Pro') ||
-        err?.message?.includes('FEATURE_GATED') ||
-        err?.message?.includes('403') ||
-        isFree;
-
-      if (!isGated) {
-        console.error('[Telemetry Sources Fetch Error]:', err);
-        setErrorMessage('Erro ao carregar chaves de API da organização.');
-      }
+      console.error('[Telemetry Sources Fetch Error]:', err);
+      setErrorMessage('Erro ao carregar chaves de API da organização.');
     } finally {
       setIsLoading(false);
     }
-  }, [isFree, canUseTelemetry]);
+  }, [canUseTelemetry]);
 
   useEffect(() => {
     if (activeModal === 'gateway') {
@@ -84,7 +75,7 @@ export function ApiKeyGatewayModal() {
       setIsCreating(false);
       setNewKeyName('');
 
-      if (isFree || !canUseTelemetry) {
+      if (!canUseTelemetry) {
         setKeys([]);
         setIsLoading(false);
       } else {
@@ -97,22 +88,15 @@ export function ApiKeyGatewayModal() {
             }
           })
           .catch((err: any) => {
-            const isGated =
-              err?.message?.includes('plano Pro') ||
-              err?.message?.includes('FEATURE_GATED') ||
-              err?.message?.includes('403') ||
-              isFree;
-            if (!isGated) {
-              console.error('[Telemetry Sources Fetch Error]:', err);
-              setErrorMessage('Erro ao carregar chaves de API da organização.');
-            }
+            console.error('[Telemetry Sources Fetch Error]:', err);
+            setErrorMessage('Erro ao carregar chaves de API da organização.');
           })
           .finally(() => {
             setIsLoading(false);
           });
       }
     }
-  }, [activeModal, isFree, canUseTelemetry]);
+  }, [activeModal, canUseTelemetry]);
 
   if (activeModal !== 'gateway') return null;
 
@@ -227,12 +211,12 @@ export function ApiKeyGatewayModal() {
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-3">
               <span className="text-[10px] uppercase text-slate-400 block mb-0.5">Quota de Tokens IA</span>
               <strong className="text-slate-900 dark:text-slate-100 text-sm">
-                {user?.plan === 'enterprise' ? 'Customizado' : user?.plan === 'pro' ? 'Ilimitado (Pro)' : '10.000 / mês'}
+                Ilimitado
               </strong>
               <div className="mt-1.5 h-1 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-sky-500 rounded-full transition-all duration-500"
-                  style={{ width: user?.plan === 'pro' || user?.plan === 'enterprise' ? '100%' : '15%' }}
+                  style={{ width: '100%' }}
                 />
               </div>
             </div>
@@ -293,7 +277,7 @@ export function ApiKeyGatewayModal() {
               <span className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase">
                 Chaves de Acesso da Organização ({keys.length})
               </span>
-              {!isViewer && !isFree && canUseTelemetry && (
+              {!isViewer && canUseTelemetry && (
                 <button
                   onClick={() => setIsCreating(true)}
                   disabled={isCreating}
@@ -351,31 +335,6 @@ export function ApiKeyGatewayModal() {
               <div className="py-8 px-4 text-center border border-dashed border-slate-300 dark:border-slate-800 rounded-xl flex items-center justify-center gap-2 text-slate-400 text-xs">
                 <Loader2 className="h-4 w-4 animate-spin text-amber-500" />
                 <span>Carregando chaves de acesso do banco de dados...</span>
-              </div>
-            ) : isFree || !canUseTelemetry ? (
-              <div className="py-8 px-6 text-center border border-dashed border-sky-500/30 bg-sky-500/5 rounded-xl">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/10 text-sky-500 mx-auto mb-3 border border-sky-500/20">
-                  <ShieldCheck className="h-6 w-6" />
-                </div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  API Key Gateway & Telemetria em Tempo Real
-                </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-md mx-auto leading-relaxed">
-                  As chaves de API e a ingestão de telemetria ao vivo estão disponíveis nos planos <strong>Pro</strong> e <strong>Enterprise</strong>. Integre pipelines de CI/CD, métricas de pods Kubernetes e alertas sem expor credenciais.
-                </p>
-                <div className="mt-4 flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeModal();
-                      openModal('billing');
-                    }}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-sky-500/20 transition-all cursor-pointer"
-                  >
-                    <Zap className="h-3.5 w-3.5" />
-                    <span>Fazer Upgrade para o Pro</span>
-                  </button>
-                </div>
               </div>
             ) : keys.length === 0 ? (
               <div className="py-8 px-4 text-center border border-dashed border-slate-300 dark:border-slate-800 rounded-xl">

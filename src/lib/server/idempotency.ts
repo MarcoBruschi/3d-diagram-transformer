@@ -2,7 +2,7 @@ import { redis } from './redis';
 
 /**
  * Server-Side Idempotency Store
- * Guarantees that payment webhooks, checkout sessions, and mutating API calls
+ * Guarantees that webhooks and mutating API calls
  * are processed exactly once within a 24-hour window.
  */
 

@@ -9,7 +9,6 @@ import { redis } from './redis';
 export const CACHE_TTL = {
   SHARED_DIAGRAM: 300,        // 5 minutes
   TEMPLATES_LIST: 3600,       // 1 hour
-  ORG_SUBSCRIPTION: 900,      // 15 minutes
   RATE_LIMIT_FALLBACK: 60,    // 1 minute
   QUERY_CACHE: 120,           // 2 minutes
   GEMINI_ANALYSIS: 86400,     // 24 hours
@@ -115,17 +114,4 @@ export async function invalidateTemplatesCache(category: string = 'all'): Promis
   if (category !== 'all') {
     await cacheDel('cache:templates:all');
   }
-}
-
-// Organization Plan Caching
-export async function getOrgPlanCache(orgId: string): Promise<string | null> {
-  return cacheGet<string>(`cache:org:plan:${orgId}`);
-}
-
-export async function setOrgPlanCache(orgId: string, plan: string): Promise<void> {
-  await cacheSet(`cache:org:plan:${orgId}`, plan, CACHE_TTL.ORG_SUBSCRIPTION);
-}
-
-export async function invalidateOrgPlanCache(orgId: string): Promise<void> {
-  await cacheDel(`cache:org:plan:${orgId}`);
 }

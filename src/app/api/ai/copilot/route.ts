@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { prisma } from '@/lib/server/db';
 import { getAuthUser } from '@/lib/server/auth';
 import { checkPlanRateLimit } from '@/lib/server/ratelimit';
-import { checkPlanFeature } from '@/lib/server/stripe';
-import { checkAiSpendingCap, recordAiSpending } from '@/lib/server/spendingCap';
 import { geminiCircuitBreaker } from '@/lib/server/circuitBreaker';
 
 import { PRESET_DIAGRAMS } from '@/data/presets';
@@ -66,20 +64,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // STRICT PLAN PERMISSION CHECK: AI Copilot is exclusive to Pro and Enterprise
-    const check = await checkPlanFeature(authUser.organizationId, 'canUseCopilot');
-    if (!check.allowed) {
-      return NextResponse.json(
-        {
-          error: 'AI Copilot para otimização de arquitetura é exclusivo dos planos Pro e Enterprise.',
-          code: 'FEATURE_GATED_PLAN',
-          currentPlan: check.plan,
-          requiredPlan: 'pro',
-        },
-        { status: 403 }
-      );
-    }
-
     const rateCheck = await checkPlanRateLimit(authUser.userId, authUser.organizationId, 'ai');
     if (!rateCheck.success) {
       return NextResponse.json({ error: 'Rate limit exceeded for AI copilot operations' }, { status: 429 });
@@ -96,20 +80,6 @@ export async function POST(req: NextRequest) {
         select: { organizationId: true },
       });
       if (dbUser?.organizationId) userOrgId = dbUser.organizationId;
-    }
-
-    // AI Spending Cap & Budget Check
-    const spendingStatus = await checkAiSpendingCap(userOrgId, 2);
-    if (!spendingStatus.allowed) {
-      return NextResponse.json(
-        {
-          error: spendingStatus.message || 'Cota de gastos de IA atingida para o ciclo mensal.',
-          code: 'AI_SPENDING_CAP_REACHED',
-          currentSpentCents: spendingStatus.currentSpentCents,
-          capCents: spendingStatus.capCents,
-        },
-        { status: 402 }
-      );
     }
 
     let diagram: any = null;
@@ -233,9 +203,6 @@ Return ONLY a valid JSON object matching this schema:
 
         return await response.json();
       });
-
-      // Record successful AI consumption
-      await recordAiSpending(userOrgId, 2);
     } catch (apiError: any) {
       console.error('[Gemini API Call Failed]:', apiError?.message || apiError);
       return NextResponse.json(

@@ -1,5 +1,4 @@
 import { redis } from './redis';
-import { getOrgPlan, PLAN_LIMITS } from './stripe';
 
 export interface RateLimitResult {
   success: boolean;
@@ -52,24 +51,21 @@ export async function checkRateLimit(
   }
 }
 
+const DEFAULT_RATE_LIMITS = {
+  general: 1000,
+  ai: 200,
+  telemetry: 1200,
+} as const;
+
 /**
- * Checks rate limits scaled by organization plan (free, pro, enterprise)
+ * Checks rate limits per organization/user for an endpoint type.
  * Endpoint types: 'general' | 'ai' | 'telemetry'
  */
 export async function checkPlanRateLimit(
   identifier: string,
-  orgId: string,
+  _orgId: string,
   endpointType: 'general' | 'ai' | 'telemetry'
 ): Promise<RateLimitResult> {
-  const plan = await getOrgPlan(orgId);
-  const limits = PLAN_LIMITS[plan] || PLAN_LIMITS.free;
-
-  let maxRequests: number = limits.generalRateLimitPerMin;
-  if (endpointType === 'ai') {
-    maxRequests = limits.aiRateLimitPerMin;
-  } else if (endpointType === 'telemetry') {
-    maxRequests = limits.telemetryRateLimitPerMin;
-  }
-
-  return checkRateLimit(identifier, `${endpointType}-plan-limit`, maxRequests, 60);
+  const maxRequests = DEFAULT_RATE_LIMITS[endpointType] ?? DEFAULT_RATE_LIMITS.general;
+  return checkRateLimit(identifier, `${endpointType}-rate-limit`, maxRequests, 60);
 }

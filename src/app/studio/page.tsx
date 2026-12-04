@@ -88,26 +88,6 @@ export default function StudioPage() {
         window.history.replaceState({}, '', newUrl);
       }
 
-      const billingParam = urlParams.get('billing');
-      const sessionId = urlParams.get('session_id');
-      if (billingParam === 'success') {
-        // Instantly sync subscription from Stripe to database and update state
-        api.billing.sync(sessionId || undefined)
-          .then((res) => {
-            if (res && res.success) {
-              checkSession();
-            }
-          })
-          .catch((err) => {
-            console.warn('[Billing Sync Error]:', err);
-            checkSession();
-          })
-          .finally(() => {
-            const cleanUrl = window.location.pathname;
-            window.history.replaceState({}, '', cleanUrl);
-          });
-      }
-
       const shareParam = urlParams.get('share');
       const idParam = urlParams.get('id') || urlParams.get('diagram');
 
@@ -249,7 +229,7 @@ export default function StudioPage() {
       {isAuthenticated && <MultiplayerSyncManager />}
       {isAuthenticated && <CommandPalette />}
 
-      {/* Authenticated-Only SaaS Feature Modals (Billing, Export, Share, Versions, Diff, IaC, ADR, etc.) */}
+      {/* Authenticated-Only SaaS Feature Modals (Export, Share, Versions, Diff, IaC, ADR, etc.) */}
       {isAuthenticated && <SaaSModalsHub />}
 
       {/* Authenticated-Only Real Mobile AR Camera Fullscreen Experience */}

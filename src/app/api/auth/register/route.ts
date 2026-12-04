@@ -76,11 +76,8 @@ export async function POST(req: NextRequest) {
           targetRole = roleMatch[1] as 'admin' | 'editor' | 'viewer';
         }
 
-        const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(rawCode);
         targetOrg = await tx.organization.findFirst({
-          where: isUuid
-            ? { OR: [{ id: rawCode }, { inviteToken: rawCode }, { slug: rawCode }] }
-            : { OR: [{ inviteToken: rawCode }, { slug: rawCode }] },
+          where: { inviteToken: rawCode },
         });
       }
 
@@ -90,7 +87,6 @@ export async function POST(req: NextRequest) {
           name: orgName,
           slug: personalSlug,
           inviteToken: personalInviteToken,
-          plan: 'free',
         },
       });
 

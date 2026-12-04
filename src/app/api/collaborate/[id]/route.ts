@@ -8,7 +8,6 @@ import {
   updateWorkspacePresence,
 } from '@/lib/server/presence';
 import { checkRateLimit } from '@/lib/server/ratelimit';
-import { checkPlanFeature } from '@/lib/server/stripe';
 import { redis } from '@/lib/server/redis';
 import { prisma } from '@/lib/server/db';
 
@@ -103,22 +102,6 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // STRICT PLAN PERMISSION CHECK: Multiplayer evaluated against diagram's organization ONLY if not public
-    if (!diagram.isPublic) {
-      const check = await checkPlanFeature(diagram.organizationId, 'canCollaborate');
-      if (!check.allowed) {
-        return NextResponse.json(
-          {
-            error: 'Colaboração multiplayer em tempo real é exclusiva dos planos Pro e Enterprise.',
-            code: 'FEATURE_GATED_PLAN',
-            currentPlan: check.plan,
-            requiredPlan: 'pro',
-          },
-          { status: 403 }
-        );
-      }
-    }
-
     const [participants, rawMutation] = await Promise.all([
       getActiveParticipants(roomId),
       redis.get(`diagram:live:${roomId}`).catch(() => null),
@@ -206,22 +189,6 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
         { error: 'Apenas membros da organização proprietária podem acessar a colaboração deste diagrama.' },
         { status: 403 }
       );
-    }
-
-    // STRICT PLAN PERMISSION CHECK: Only enforce plan gate for private diagrams
-    if (!diagram.isPublic) {
-      const check = await checkPlanFeature(diagram.organizationId, 'canCollaborate');
-      if (!check.allowed) {
-        return NextResponse.json(
-          {
-            error: 'Colaboração multiplayer em tempo real é exclusiva dos planos Pro e Enterprise.',
-            code: 'FEATURE_GATED_PLAN',
-            currentPlan: check.plan,
-            requiredPlan: 'pro',
-          },
-          { status: 403 }
-        );
-      }
     }
 
     const body = await req.json();
